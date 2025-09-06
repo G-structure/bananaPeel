@@ -17,6 +17,7 @@ from PIL import Image
 from .diffjpeg_wrap import jpeg_diff, resize_diff
 from .losses import AttentionEarlyStepLoss, IdentityPreserveLoss, JPEGConsistencyLoss, LatentVarianceLoss
 from .hooks import compute_seam_ring
+from .surrogates import DiffusersSurrogate
 
 
 def _set_seed(seed: int) -> None:
@@ -67,6 +68,11 @@ class CloakConfig:
     steps: int = 150
     seed: int = 1337
     device: str = "cuda" if torch.cuda.is_available() else "cpu"
+    # Surrogate (PixArt-Σ first)
+    surrogate: str = "pixart"  # or "none"
+    prompt: str = "a portrait of a person in studio lighting"
+    guidance_scale: float = 5.0
+    probe_steps: int = 4
 
 
 def _sample_eot(img_t: torch.Tensor) -> tuple[torch.Tensor, dict]:
@@ -167,6 +173,16 @@ def cloak_image(image: Image.Image, config: Dict) -> Image.Image:
     # Precompute a mask and seam ring for mask-aware weighting
     mask = _random_mask(H, W)
     ring = compute_seam_ring(mask, inner=1, outer=3).to(cfg.device)
+
+    # Optional: load PixArt-Σ surrogate for attention probing (non-differentiable)
+    surrogate = None
+    if cfg.surrogate.lower() in {"pixart", "pixart-sigma"}:
+        try:
+            surrogate = DiffusersSurrogate(model="pixart", device=cfg.device)
+            if not surrogate.load():
+                surrogate = None
+        except Exception:
+            surrogate = None
     for t in range(cfg.steps):
         opt.zero_grad(set_to_none=True)
         if cfg.mode == "pixel":
@@ -178,11 +194,24 @@ def cloak_image(image: Image.Image, config: Dict) -> Image.Image:
         # EOT sample
         x_eot, draws = _sample_eot(x_adv)
 
-        # Surrogate-driven components unavailable → set to zeros with grad
+        # Surrogate-driven components (currently non-differentiable): probe periodically
         score_term = torch.zeros((), device=cfg.device, requires_grad=True)
         attn_term = torch.zeros((), device=cfg.device, requires_grad=True)
-        # If integrated with a surrogate, these tensors should be populated and passed to early_loss
-        total_early = early_loss()  # zero if no inputs
+        total_early = early_loss()  # zero unless real tensors provided
+        attn_stats = None
+        if surrogate is not None and (t % 10 == 0 or t == cfg.steps - 1):
+            try:
+                attn_stats = surrogate.sample_and_probe(
+                    prompt=cfg.prompt, steps=cfg.probe_steps, guidance_scale=cfg.guidance_scale, subject_tokens=["person"]
+                )
+                # Aggregate a simple scalar to log (not used for grad)
+                if attn_stats:
+                    layer_means = [v.get("attn_mean", 0.0) for v in attn_stats.values()]
+                    attn_scalar = float(sum(layer_means) / max(1, len(layer_means)))
+                else:
+                    attn_scalar = None
+            except Exception:
+                attn_scalar = None
 
         # Latent variance (no encoder by default)
         total_latent = latent_loss()
@@ -216,11 +245,14 @@ def cloak_image(image: Image.Image, config: Dict) -> Image.Image:
                 delta_dct.copy_(delta_dct.clamp(-0.25, 0.25))
 
         if (t + 1) % 25 == 0 or t == 0:
-            manifest.append({
+            mrec = {
                 "step": t + 1,
                 "loss": float(total.detach().cpu().item()),
                 "eot": draws,
-            })
+            }
+            if attn_stats is not None:
+                mrec["attn_stats"] = {k: {kk: float(vv) for kk, vv in v.items()} for k, v in attn_stats.items()}
+            manifest.append(mrec)
 
     y = (x0 + (projector(delta) if cfg.mode == "pixel" else projector(delta_dct))).clamp(0, 1)
     return _tensor_to_pil(y)
@@ -236,13 +268,28 @@ def _parse_args() -> argparse.Namespace:
     ap.add_argument("--eps", type=float, default=0.0235)
     ap.add_argument("--steps", type=int, default=150)
     ap.add_argument("--seed", type=int, default=1337)
+    # Surrogate options
+    ap.add_argument("--surrogate", default="pixart", help="surrogate model: pixart|none")
+    ap.add_argument("--prompt", default="a portrait of a person in studio lighting")
+    ap.add_argument("--cfg", dest="guidance_scale", type=float, default=5.0)
+    ap.add_argument("--probe_steps", type=int, default=4)
     return ap.parse_args()
 
 
 def main() -> None:
     args = _parse_args()
     img = Image.open(args.inp)
-    cfg: Dict = {"mode": args.mode, "profile": args.profile, "eps": args.eps, "steps": args.steps, "seed": args.seed}
+    cfg: Dict = {
+        "mode": args.mode,
+        "profile": args.profile,
+        "eps": args.eps,
+        "steps": args.steps,
+        "seed": args.seed,
+        "surrogate": args.surrogate,
+        "prompt": args.prompt,
+        "guidance_scale": args.guidance_scale,
+        "probe_steps": args.probe_steps,
+    }
     out = cloak_image(img, cfg)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     out.save(args.out)
