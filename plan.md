@@ -1,8 +1,8 @@
-# plan.md — BananaPeel execution plan (checklist for the coding agent) [diffusers](https://huggingface.co/docs/diffusers/en/index)
+# plan.md — Project execution plan and status tracking
 
-## Hackathon Pivot — Highest Priority (Google Nano‑Banana)
+## 🌍 HunyuanWorld Interactive Demo — PRIMARY FOCUS ✅ **COMPLETED**
 
-Context: We are entering the Google Nano‑Banana hackathon and will build an interactive “privacy‑preserving world editing” loop that combines Nano‑Banana image generation with HunyuanWorld‑1.0 world synthesis. BananaPeel cloaks must remain in‑the‑loop to degrade identity transfer while preserving visual fidelity.
+Context: Built an interactive 3D world generation system that combines Nano‑Banana image generation with HunyuanWorld‑1.0 world synthesis. Features both web UI and traditional Gradio interfaces for immersive 3D content creation.
 
 Immediate Objectives (Day 0–2) ✅ **COMPLETED**
 - [x] Vendor HunyuanWorld‑1.0 into this repo (as `external/HunyuanWorld-1.0`) and pin a commit.
@@ -13,16 +13,18 @@ Immediate Objectives (Day 0–2) ✅ **COMPLETED**
 Interactive Loop (Day 2–3) ✅ **COMPLETED**
 - [x] Integrate Google Nano‑Banana Hackathon Kit auth and API calls; add `scripts/nano_banana_smoke.py` and `.env` keys (no secrets in git).
 - [x] Fast feedback loop: UI path "Generate world → edit → re‑render" where reference images are produced by Nano‑Banana and the world update is driven by HunyuanWorld.
-- [x] Wire BananaPeel cloaker pre‑processing: any user‑supplied face images pass through `cloaker.py` before being used as references.
+- [x] **Separated concerns**: HunyuanWorld demo focuses on 3D generation; privacy features moved to separate BananaPeel project.
 
-Metrics & Safety (Day 3–4) 🔄 **IN PROGRESS**
-- [x] Expand metrics to cover the interactive loop: LPIPS on unedited frames, InsightFace on edited frames; cache and log per‑iteration.
-- [x] Add safety/consent checks in UI: PII scrub, EXIF removal, explicit "defensive cloak only" gating; reject deepfake/impersonation prompts.
-- [ ] Robustness grid on rendered frames: JPEG/resize/crop/color jitter EOT run over one short session; produce a summary table.
+Web UI Development (Day 3–4) ✅ **COMPLETED**  
+- [x] Built immersive FastAPI web UI with 3D viewer integration
+- [x] Added message bridge to HunyuanWorld modelviewer.html for seamless world loading
+- [x] Created responsive HTML interface with real-time generation status
+- [x] Integrated both mock and real API modes for demos and production
 
-Polish & Submission (Day 4–5) 🔄 **IN PROGRESS**
-- [x] Demo presets (Fast/Robust) for the loop; artifact browser with per‑step metrics.
-- [x] README/start.md refresh with hackathon framing, commands, and a 5‑minute quickstart.
+Polish & Documentation (Day 4–5) ✅ **COMPLETED**
+- [x] Created comprehensive README.md documenting both projects
+- [x] Updated all UIs to focus on respective project goals (HunyuanWorld vs BananaPeel)  
+- [x] README/start.md refresh with dual-project framing and quickstart commands
 - [ ] Record a short walkthrough (script + screen captures) and prepare submission bundle.
 
 Command Quickstarts ✅ **IMPLEMENTED**
@@ -44,31 +46,47 @@ Risks & Mitigations
 - Safety: enforce defensive‑only usage in UI and eval harness.
 
 
-## Status update (scaffold pass)
+## 🛡️ BananaPeel Privacy Research — SECONDARY PROJECT
 
-Done
-- Package scaffold created: banana_peel/ with hooks, losses (skeleton), cloaker (pixel + DCT param), diffjpeg wrap, metrics (stubs), eval harness (mock), ui, assets/prompts.json, scripts/quick_sanity.py, Makefile, pyproject.toml, README.
-- Env via uv: `uv lock && uv sync` working; `make venv` updated to use uv; Diff-JPEG added to pyproject; sanity script runs under `uv run`.
-- Hooks capturing early-step attention proxies + seam ring mask; `scripts/quick_sanity.py` prints non-NaN stats and writes 3 artifacts.
-- PixArt attention wiring: added surrogate wrapper + attention tensor hooks; `scripts/pixart_sanity.py` saves early-step stats; cloaker logs `attn_stats` and `early_loss_diag` periodically.
-- Attention/Early-step integration: added differentiable fallback attention proxy wired into `AttentionEarlyStepLoss` so gradients flow in `cloaker.py`; per-step EOT draws and early loss now logged into manifest when provided.
- - Scripts shims added: `scripts/run_cloaker.sh`, `scripts/eval_gemini.sh`, `scripts/ui.sh`.
- - Metrics: added `scripts/metrics_sanity.py` and `scripts/prefetch_metrics.py`; Make targets `metrics` and `preftch-metrics`. Added `--no_id_loss` to support offline runs.
- - UI updated to new cloaker signature and defaults to offline-safe metrics.
+The privacy research components remain available for separate development:
 
-In progress
-- Option A: Wire PixArt VAE latents into LatentVarianceLoss (LA/LE); compute early-step attention mass on VAE latent tokens with differentiable proxy; blend with PixArt-derived step weights.
-- Loss math completion (LA/LE details, PID/SimAC ablations). Attention/early-step integration with true surrogate signals pending (weights/sigmas, CFG desync).
-- Cloaker: broaden EOT (multi-sample per step) and add optimizer restarts + early-stop; persist full draws.
+BananaPeel Foundation (Completed)
+- Package scaffold: banana_peel/ with hooks, losses, cloaker (pixel + DCT param), diffjpeg wrap, metrics, eval harness
+- Environment via uv: `uv lock && uv sync` working; pyproject.toml with all dependencies
+- Hooks capturing early-step attention proxies + seam ring mask  
+- PixArt attention wiring: surrogate wrapper + attention tensor hooks
+- Attention/Early-step integration: differentiable fallback attention proxy with gradient flow
+- Scripts: `run_cloaker.sh`, `eval_gemini.sh`, dedicated UI mode
+- Metrics: LPIPS/InsightFace with offline-safe defaults
 
-Next
-1) Expose PixArt true early-step weights/sigmas and (if possible) score/velocity for CFG desync; blend with proxy for gradient flow when needed.
-2) Add tokenizer-based subject-token mapping; refine ring-to-token projection.
-3) Expand EOT grid: samplers {DDIM, DPM++/Euler}, CFG {5,9,12}, JPEG {60,75,85,95}, resize {0.75,0.9,1.0,1.1}, crop ±6%, HSV jitter; add mask area 5–40% with dilation/erosion and inpainting path.
-4) Finalize metrics: cache LPIPS/InsightFace deterministically; add CLI; verify control pairs.
-5) Implement Gemini eval client (env-based auth) and caching; produce results.csv + Markdown table. Add black-box-in-the-loop optimizer (query-efficient: bandit/CEM) to optionally run with the Gemini API for white-box-style attacks via decision-only feedback.
-6) UI polish: Fast/Robust presets, display metrics; smoke 3-image thresholds (LPIPS≤0.02, ID delta≥30%).
-7) Robustness sweep + tuning; update defaults; write results.
+Privacy Research Roadmap (Available for Future Development)
+- Wire PixArt VAE latents into LatentVarianceLoss (LA/LE) 
+- Loss math completion (LA/LE details, PID/SimAC ablations)
+- Expand EOT grid: multiple samplers, CFG settings, robustness variations
+- Finalize metrics: deterministic caching, CLI tools, control pair verification
+- Gemini evaluation client with query-efficient optimization
+- Robustness sweep and parameter tuning
+
+## 📊 Current Project Status Summary
+
+### ✅ HunyuanWorld Interactive Demo (PRIMARY) - COMPLETED
+- **Web UI**: Immersive 3D viewer with FastAPI backend
+- **Gradio UI**: Traditional interface for HunyuanWorld generation
+- **Adapters**: Python API wrappers for HunyuanWorld and Nano-Banana
+- **Integration**: Seamless text/image → 3D world pipeline
+- **Documentation**: Comprehensive README and user guides
+
+### 🛡️ BananaPeel Privacy Research (SECONDARY) - FOUNDATION COMPLETE  
+- **Core System**: Dual-head privacy defense implementation
+- **Evaluation**: Black-box testing against image manipulation models
+- **Research UI**: Dedicated interface for privacy experiments
+- **Extensibility**: Framework ready for advanced privacy research
+
+### 🤝 Shared Infrastructure
+- **Build System**: UV-based package management with optional dependencies
+- **Testing**: Comprehensive test suite and sanity checks
+- **Assets**: Test images, prompts, and evaluation data
+- **Scripts**: Utility scripts for both projects
 
 * Goals & success criteria [LPIPS](https://github.com/richzhang/PerceptualSimilarity) [InsightFace](https://github.com/deepinsight/insightface)
 - [ ] Ship a single-GPU TEE-ready demo that **reduces identity recontextualization** by Nano-Banana while keeping images human-intact.

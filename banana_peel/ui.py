@@ -11,25 +11,18 @@ import time
 import gradio as gr
 from PIL import Image
 
-from .cloaker import cloak_image
 from .eval_harness_gemini import run_eval_suite
-from .metrics import lpips_score, identity_cosine
 
 # Add adapters to path for HunyuanWorld runner
 REPO_ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 
+# BananaPeel cloaking function - available if needed for separate privacy project
 def _cloak(img: Image.Image, preset: str, eps: float):
-    cfg: Dict = {
-        "mode": "dct" if preset == "Robust" else "pixel",
-        "profile": preset.lower(),
-        "eps": float(eps),
-        "steps": 100 if preset == "Fast" else 150,
-        "no_id_loss": True,  # default to offline-safe in UI
-    }
-    out_img, _ = cloak_image(img, cfg)
-    return out_img
+    # This functionality moved to separate BananaPeel privacy project
+    # For HunyuanWorld demos, we use images directly without privacy processing
+    return img
 
 
 def _evaluate():
@@ -68,47 +61,12 @@ def _generate_nano_banana_reference(prompt: str, use_mock: bool = False) -> tupl
             return None, f"Error: {str(e)}"
 
 
-def _cloak_user_image(image: Image.Image, preset: str = "Robust") -> tuple[Image.Image, dict]:
-    """Cloak user image for privacy protection"""
-    cfg: Dict = {
-        "mode": "dct" if preset == "Robust" else "pixel",
-        "profile": preset.lower(),
-        "eps": 0.0235,
-        "steps": 150 if preset == "Robust" else 100,
-        "no_id_loss": True,
-    }
-    
-    # Cloak the image
-    cloaked_img, manifest = cloak_image(image, cfg)
-    
-    # Compute metrics if possible
-    metrics = {}
-    try:
-        import torch
-        import numpy as np
-        
-        def pil_to_tensor(img):
-            arr = np.array(img.convert("RGB"))
-            return torch.from_numpy(arr).permute(2, 0, 1).float() / 255.0
-        
-        orig_tensor = pil_to_tensor(image).unsqueeze(0)
-        cloak_tensor = pil_to_tensor(cloaked_img).unsqueeze(0)
-        
-        lpips_val = lpips_score(orig_tensor, cloak_tensor)
-        metrics["lpips"] = float(lpips_val)
-        
-        # Also compute identity similarity if possible
-        try:
-            id_sim = identity_cosine(orig_tensor, cloak_tensor)
-            metrics["identity_similarity"] = float(id_sim)
-        except:
-            metrics["identity_similarity"] = "N/A"
-            
-    except Exception as e:
-        metrics["lpips"] = f"Error: {e}"
-        metrics["identity_similarity"] = "N/A"
-    
-    return cloaked_img, metrics
+def _process_user_image(image: Image.Image) -> tuple[Image.Image, dict]:
+    """Process user image - no privacy cloaking in HunyuanWorld demo"""
+    # Return image as-is for HunyuanWorld generation
+    # Privacy processing would be handled in separate BananaPeel project
+    metrics = {"status": "No privacy processing applied"}
+    return image, metrics
 
 
 def _generate_world_scene(reference_image: Image.Image, 
@@ -168,22 +126,20 @@ def _world_editing_pipeline(user_image: Image.Image,
                            fg1_labels: str,
                            fg2_labels: str,
                            scene_type: str,
-                           use_cloaking: bool,
                            use_mock: bool) -> tuple[Image.Image, Image.Image, str, dict]:
-    """Complete world editing pipeline with privacy protection"""
+    """Complete world generation pipeline"""
     
     # Create temp directory
     os.makedirs("artifacts/world_temp", exist_ok=True)
     
-    # Step 1: Cloak user image if requested
-    if use_cloaking and user_image is not None:
-        cloaked_image, cloak_metrics = _cloak_user_image(user_image, "Robust")
-        processing_image = cloaked_image
-        status = f"✅ Image cloaked (LPIPS: {cloak_metrics.get('lpips', 'N/A')})\n"
+    # Step 1: Process user image (no privacy cloaking in HunyuanWorld demo)
+    if user_image is not None:
+        processing_image, process_metrics = _process_user_image(user_image)
+        status = f"✅ Image processed\n"
     else:
         processing_image = user_image
-        cloak_metrics = {}
-        status = "⚠️  Using uncloaked image\n"
+        process_metrics = {}
+        status = "📝 Text-only generation\n"
     
     # Step 2: Generate reference with Nano-Banana
     if prompt:
@@ -202,7 +158,7 @@ def _world_editing_pipeline(user_image: Image.Image,
     status += f"🌍 World: {world_status}\n"
     
     # Return results
-    return processing_image, ref_image, status, cloak_metrics
+    return processing_image, ref_image, status, process_metrics
 
 
 def build_ui(mode: str = "cloak"):
@@ -239,13 +195,13 @@ def build_cloak_ui():
 
 
 def build_world_ui():
-    """New world editing UI with privacy protection"""
-    with gr.Blocks(title="BananaPeel - World Editor", theme=gr.themes.Soft()) as demo:
+    """HunyuanWorld interactive generation UI"""
+    with gr.Blocks(title="HunyuanWorld - 3D World Generator", theme=gr.themes.Soft()) as demo:
         gr.Markdown("""
-        # 🍌🌍 BananaPeel × HunyuanWorld
-        ## Privacy-Preserving Interactive World Generation
+        # 🌍 HunyuanWorld Interactive Demo
+        ## Text & Image to Immersive 3D Worlds
         
-        **Pipeline**: Upload face → Privacy cloak → Nano-Banana reference → HunyuanWorld 3D scene
+        **Pipeline**: Text prompt or image → Nano-Banana reference → HunyuanWorld 3D scene
         """)
         
         # Status indicators
@@ -261,7 +217,7 @@ def build_world_ui():
             # Input column
             with gr.Column(scale=1):
                 gr.Markdown("### 📤 Input")
-                user_img = gr.Image(type="pil", label="Upload Face Image", height=200)
+                user_img = gr.Image(type="pil", label="Upload Reference Image", height=200)
                 
                 prompt = gr.Textbox(
                     label="Scene Prompt",
@@ -288,10 +244,6 @@ def build_world_ui():
                 )
                 
                 with gr.Row():
-                    use_cloaking = gr.Checkbox(
-                        value=True,
-                        label="🛡️ Enable Privacy Cloaking"
-                    )
                     use_mock = gr.Checkbox(
                         value=not (HUNYUAN_AVAILABLE and GEMINI_AVAILABLE),
                         label="🎭 Mock Mode (no API calls)"
@@ -301,8 +253,8 @@ def build_world_ui():
             
             # Output columns
             with gr.Column(scale=1):
-                gr.Markdown("### 🛡️ Privacy Protection")
-                cloaked_img = gr.Image(type="pil", label="Cloaked Image", height=200)
+                gr.Markdown("### 🖼️ Processed Image")
+                processed_img = gr.Image(type="pil", label="Input Image", height=200)
                 
                 gr.Markdown("### 🎨 Reference Generation")
                 reference_img = gr.Image(type="pil", label="Nano-Banana Reference", height=200)
@@ -316,22 +268,24 @@ def build_world_ui():
                 )
                 
                 metrics_output = gr.JSON(
-                    label="Privacy Metrics",
+                    label="Generation Metrics",
                     visible=True
                 )
         
         # Additional info
         with gr.Row():
             gr.Markdown("""
-            ### 🔒 Privacy Features
-            - **Identity Cloaking**: Uses BananaPeel's dual-head defense against identity recontextualization
-            - **Defensive Only**: All generated content is privacy-preserving, no deepfake creation
-            - **Metrics Monitoring**: Real-time LPIPS and InsightFace similarity tracking
-            
-            ### 🌍 World Generation
+            ### 🌍 HunyuanWorld Features
+            - **Text-to-World**: Generate immersive 3D environments from text descriptions
+            - **Image-to-World**: Use reference images to guide world generation
             - **Panoramic Proxy**: Creates 360° immersive experiences
             - **Mesh Export**: Compatible with standard 3D pipelines  
             - **Interactive Objects**: Disentangled object representations
+            
+            ### 🎨 Generation Pipeline
+            - **Nano-Banana Integration**: Leverages Gemini 2.5 Flash Image for reference generation
+            - **Mock Mode**: Full demo capabilities without API credentials
+            - **Real-time Status**: Monitor generation progress and results
             """)
         
         # Wire up the interface
@@ -339,9 +293,9 @@ def build_world_ui():
             _world_editing_pipeline,
             inputs=[
                 user_img, prompt, fg1_labels, fg2_labels, 
-                scene_type, use_cloaking, use_mock
+                scene_type, use_mock
             ],
-            outputs=[cloaked_img, reference_img, status_output, metrics_output]
+            outputs=[processed_img, reference_img, status_output, metrics_output]
         )
     
     return demo

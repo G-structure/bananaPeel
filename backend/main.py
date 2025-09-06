@@ -1,5 +1,5 @@
 """
-FastAPI backend for BananaPeel World UI
+FastAPI backend for HunyuanWorld Web UI
 Integrates Nano-Banana + HunyuanWorld pipeline with web interface
 """
 
@@ -24,7 +24,7 @@ WEBUI = ROOT / "webui"
 # Ensure directories exist
 ART.mkdir(exist_ok=True)
 
-app = FastAPI(title="BananaPeel World UI", version="1.0.0")
+app = FastAPI(title="HunyuanWorld Web UI", version="1.0.0")
 
 # Static file mounts
 app.mount("/artifacts", StaticFiles(directory=str(ART), html=False), name="artifacts")
@@ -71,7 +71,6 @@ async def generate_world(
     mode: str = Form("text"),  # "text" or "image"
     mock: str = Form("true"),
     lite: str = Form("true"), 
-    cloak: str = Form("true"),
     image: Optional[UploadFile] = None
 ):
     """
@@ -84,34 +83,13 @@ async def generate_world(
     outdir.mkdir(parents=True, exist_ok=True)
     
     try:
-        # Step 1: Handle image upload and optional cloaking
+        # Step 1: Handle image upload (no privacy processing in HunyuanWorld demo)
         img_path = None
         if mode == "image" and image is not None:
             img_path = outdir / f"input_{image.filename or 'image.png'}"
             with open(img_path, "wb") as f:
                 content = await image.read()
                 f.write(content)
-            
-            # Apply cloaking if requested
-            if cloak.lower() == "true":
-                cloaked_path = outdir / f"cloaked_{image.filename or 'image.png'}"
-                cloak_cmd = [
-                    "uv", "run", "python", "-c",
-                    f"""
-import sys; sys.path.append('.')
-from banana_peel.cloaker import cloak_image
-from PIL import Image
-import json
-
-img = Image.open('{img_path}')
-cfg = {{'mode': 'dct', 'profile': 'robust', 'eps': 0.0235, 'steps': 150, 'no_id_loss': True}}
-cloaked_img, manifest = cloak_image(img, cfg)
-cloaked_img.save('{cloaked_path}')
-print('Cloaking completed')
-                    """
-                ]
-                run_command(cloak_cmd)
-                img_path = cloaked_path
 
         # Step 2: Generate reference image via Nano-Banana
         ref_path = outdir / "reference.png"
@@ -174,8 +152,7 @@ print('Cloaking completed')
             "mode": mode,
             "settings": {
                 "mock": mock.lower() == "true",
-                "lite": lite.lower() == "true", 
-                "cloak": cloak.lower() == "true"
+                "lite": lite.lower() == "true"
             }
         })
         
@@ -216,4 +193,6 @@ async def root():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True)
+    host = os.getenv("HOST", "127.0.0.1")
+    port = int(os.getenv("PORT", "8847"))
+    uvicorn.run("main:app", host=host, port=port, reload=True)
