@@ -1,5 +1,47 @@
 # plan.md — BananaPeel execution plan (checklist for the coding agent) [diffusers](https://huggingface.co/docs/diffusers/en/index)
 
+## Hackathon Pivot — Highest Priority (Google Nano‑Banana)
+
+Context: We are entering the Google Nano‑Banana hackathon and will build an interactive “privacy‑preserving world editing” loop that combines Nano‑Banana image generation with HunyuanWorld‑1.0 world synthesis. BananaPeel cloaks must remain in‑the‑loop to degrade identity transfer while preserving visual fidelity.
+
+Immediate Objectives (Day 0–2)
+- [ ] Vendor HunyuanWorld‑1.0 into this repo (as `external/HunyuanWorld-1.0`) and pin a commit.
+- [ ] Document setup for HunyuanWorld (model weights, env vars, GPU flags) and add `scripts/hunyuan_setup.sh` for reproducible install via `uv` where possible.
+- [ ] Smoke‑test HunyuanWorld locally: run a minimal scene/world generation and save outputs to `artifacts/hunyuan/`.
+- [ ] Add adapter: `adapters/hunyuan_world_runner.py` to expose a simple Python API/CLI that given prompts and reference images generates/updates a world.
+
+Interactive Loop (Day 2–3)
+- [ ] Integrate Google Nano‑Banana Hackathon Kit auth and API calls; add `scripts/nano_banana_smoke.sh` and `.env` keys (no secrets in git).
+- [ ] Fast feedback loop: UI path “Generate world → edit → re‑render” where reference images are produced by Nano‑Banana and the world update is driven by HunyuanWorld.
+- [ ] Wire BananaPeel cloaker pre‑processing: any user‑supplied face images pass through `cloaker.py` before being used as references.
+
+Metrics & Safety (Day 3–4)
+- [ ] Expand metrics to cover the interactive loop: LPIPS on unedited frames, InsightFace on edited frames; cache and log per‑iteration.
+- [ ] Add safety/consent checks in UI: PII scrub, EXIF removal, explicit “defensive cloak only” gating; reject deepfake/impersonation prompts.
+- [ ] Robustness grid on rendered frames: JPEG/resize/crop/color jitter EOT run over one short session; produce a summary table.
+
+Polish & Submission (Day 4–5)
+- [ ] Demo presets (Fast/Robust) for the loop; artifact browser with per‑step metrics.
+- [ ] README/start.md refresh with hackathon framing, commands, and a 5‑minute quickstart.
+- [ ] Record a short walkthrough (script + screen captures) and prepare submission bundle.
+
+Command Quickstarts (reference)
+- Clone vendor repo (submodule or subtree):
+  - `git submodule add https://github.com/Tencent-Hunyuan/HunyuanWorld-1.0 external/HunyuanWorld-1.0 && git submodule update --init --recursive`
+  - or subtree: `git subtree add --prefix=external/HunyuanWorld-1.0 https://github.com/Tencent-Hunyuan/HunyuanWorld-1.0 main --squash`
+- Hunyuan smoke:
+  - `uv run python adapters/hunyuan_world_runner.py --prompt "cozy studio" --out artifacts/hunyuan/scene_001`
+- Nano‑Banana smoke (from hackathon kit):
+  - `uv run python scripts/nano_banana_smoke.py --prompt "isometric room with skylight" --out artifacts/nano_banana/img_001.png`
+- Full loop:
+  - `uv run python ui.py --mode world` then iterate: generate → edit → re‑render.
+
+Risks & Mitigations
+- HunyuanWorld model download size/GPU memory: provide low‑VRAM config and smaller scene presets.
+- API rate/latency for Nano‑Banana: cache generated references; enable offline placeholders for demos.
+- Safety: enforce defensive‑only usage in UI and eval harness.
+
+
 ## Status update (scaffold pass)
 
 Done

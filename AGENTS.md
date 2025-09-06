@@ -10,6 +10,11 @@ Given an input image (consented/synthetic faces), produce a **visually intact** 
 
 We don’t know Nano-Banana’s exact internals. Two plausible paths: **(1) VAE/latent editor** (then LA/LE-style latent variance inflation helps), **(2) non-VAE / rectified-flow DiT** (then attention/early-step objectives matter). We implement **both** and evaluate. [Latent Entropy & Laplace Loss (OpenReview PDF)](https://openreview.net/pdf?id=Fh9XlJnXb5) [FLUX.1 Kontext (arXiv)](https://arxiv.org/abs/2506.15742)
 
+## Hackathon Pivot (Google Nano‑Banana)
+- Goal: ship an interactive, privacy‑preserving “world editing” demo combining Nano‑Banana image generation with Tencent HunyuanWorld‑1.0 for rapid, iterative edits. BananaPeel cloaks remain in the loop to reduce identity transfer while preserving visual fidelity.
+- Fast loop: user uploads or captures a face → cloak via `cloaker.py` → Nano‑Banana generates styled reference imagery → HunyuanWorld builds/updates a 3D/world scene → user iteratively edits (prompts/masks) with metrics feedback (LPIPS/InsightFace).
+- Safety posture: process only consented/synthetic faces; defensive cloaks only; enforce prompt gating to reject impersonation/deepfake asks.
+
 ## What the agent must know (technical priors)
 - Closest public analogue: **FLUX-family** rectified-flow transformer that edits in latent space (mask-aware, token concatenation). Treat as a surrogate for Nano-Banana. [Diffusers FLUX API](https://huggingface.co/docs/diffusers/en/api/pipelines/flux)
 - DiT pipelines like **PixArt-Σ** operate over **image tokens + VAE latents** and expose attention hooks; we’ll instrument these. [PixArt-Σ repo](https://github.com/PixArt-alpha/PixArt-sigma)
@@ -25,6 +30,10 @@ We don’t know Nano-Banana’s exact internals. Two plausible paths: **(1) VAE/
   - `metrics.py` — LPIPS + InsightFace cosine sim; report tables/plots. [LPIPS](https://github.com/richzhang/PerceptualSimilarity) [InsightFace](https://github.com/deepinsight/insightface)
   - `eval_harness_gemini.py` — black-box calls to Nano-Banana API for edits; saves before/after and metrics (use consented test set).
   - `ui.py` — Gradio demo (upload → cloak → choose edit → evaluate).
+- `external/HunyuanWorld-1.0/` — vendored or submodule of Tencent HunyuanWorld (pinned commit).
+- `adapters/hunyuan_world_runner.py` — thin runner to call HunyuanWorld from our UI/eval; exposes CLI and Python API.
+- `scripts/hunyuan_setup.sh` — reproducible setup for HunyuanWorld (models/configs), CUDA flags; no secrets.
+- `scripts/nano_banana_smoke.py` — minimal call into the Nano‑Banana Hackathon Kit for a single‑image generation.
 - `notebooks/` — quick sanity (`00_pixart_sanity.ipynb`, `01_cloaker_mvp.ipynb`).
 - `deepreach.md` — literature synthesis (reference doc). [Latent Entropy & Laplace Loss (OpenReview PDF)](https://openreview.net/pdf?id=Fh9XlJnXb5)
 - `plan.md` — task list with checkboxes (step-by-step execution).
@@ -40,6 +49,11 @@ We don’t know Nano-Banana’s exact internals. Two plausible paths: **(1) VAE/
 - **Two parameterizations**: pixel L∞ (ε∈{4/255,6/255}) and DCT high-freq mask; pick per-image via quick LPIPS sweep. [Diff-JPEG](https://github.com/necla-ml/Diff-JPEG)
 - **Black-box ID loss**: always include InsightFace distance in the loss; it transfers regardless of editor internals. [InsightFace](https://github.com/deepinsight/insightface)
 - **Mask-boundary instability**: add ring-weighting at hole borders to break stitching in partial edits. [Diffusers FLUX API](https://huggingface.co/docs/diffusers/en/api/pipelines/flux)
+
+### Hackathon‑specific rules
+- Prefer small, end‑to‑end slices: HunyuanWorld smoke first, then Nano‑Banana loop, then metrics.
+- Pin external repos by commit; record model hashes and config dumps in artifacts/manifests.
+- Cache generated Nano‑Banana references to amortize API latency; provide offline fallbacks in demo mode.
 
 ### Plan discipline
 - Always keep `plan.md` up to date. At the start of each work session and after completing a meaningful step, update the checklist: move items from “Next” → “In progress” → “Done”, tick relevant boxes, and record brief notes if scope changes.
@@ -73,6 +87,11 @@ We don’t know Nano-Banana’s exact internals. Two plausible paths: **(1) VAE/
 - “Load PixArt-Σ via diffusers; register cross-attention hooks; print early-step attention stats on a test image.” [PixArt-Σ repo](https://github.com/PixArt-alpha/PixArt-sigma)
 - “Implement DCT-param perturbation with Diff-JPEG in the loop; optimize AttentionEarlyStepLoss + InsightFace loss; cap LPIPS.” [Diff-JPEG](https://github.com/necla-ml/Diff-JPEG) [InsightFace](https://github.com/deepinsight/insightface)
 - “Run eval_harness_gemini on 10 images × 8 prompts; output identity-delta table and robustness grid (JPEG/resize/crop/color).”
+
+Hackathon quickstarts
+- “Clone HunyuanWorld‑1.0 into external/, pin a commit, run the minimal room/world demo, and save outputs under artifacts/hunyuan/.”
+- “Add a UI mode that calls Nano‑Banana to synthesize references, then uses adapters/hunyuan_world_runner.py to construct/update the scene interactively.”
+- “Ensure all user images are cloaked before use; log LPIPS/InsightFace per iteration and surface as an overlay in the demo.”
 
 ## Rationale for dual-path design (for reviewers)
 If Nano-Banana is latent-space with a VAE, **LA/LE** maximizes latent variance and erases semantics; if it’s more pixel/flow-robust, **attention-early** objectives bias token interactions and early dynamics, which transfer across solvers and mask recipes. The combination hedges architectural uncertainty while meeting the robustness spec. [Latent Entropy & Laplace Loss (OpenReview PDF)](https://openreview.net/pdf?id=Fh9XlJnXb5) [Pixel is a Barrier (arXiv)](https://arxiv.org/abs/2404.13320) [FLUX.1 Kontext (arXiv)](https://arxiv.org/abs/2506.15742)
