@@ -120,6 +120,71 @@ class DiffusersSurrogate:
             pass
         return torch.linspace(1.0, 0.3, steps=steps, device=device)
 
+    # -------------------- Option A: VAE latent access --------------------
+    @torch.no_grad()
+    def encode_image_to_latents(self, x: torch.Tensor) -> Optional[torch.Tensor]:
+        """Encode an input image tensor into VAE latents if available.
+
+        Args:
+            x: (B,3,H,W) in [0,1]
+        Returns:
+            latents: (B,C,H/8,W/8) or None if unavailable
+        """
+        if self.pipe is None:
+            return None
+        try:
+            vae = getattr(self.pipe, "vae", None)
+            if vae is None:
+                return None
+            # scale to [-1,1]
+            xin = (x * 2.0 - 1.0)
+            latents = vae.encode(xin).latent_dist.sample()
+            # some VAEs scale latents by a constant (e.g., 0.18215 in SD)
+            scale = getattr(self.pipe, "vae_scaling_factor", None)
+            if scale is None:
+                scale = getattr(vae, "scaling_factor", 1.0)
+            latents = latents * float(scale)
+            return latents
+        except Exception:
+            return None
+
+    def encode_image_to_latents_grad(self, x: torch.Tensor) -> Optional[torch.Tensor]:
+        """Same as encode_image_to_latents but keeps gradients for use in losses."""
+        if self.pipe is None:
+            return None
+        try:
+            vae = getattr(self.pipe, "vae", None)
+            if vae is None:
+                return None
+            xin = (x * 2.0 - 1.0)
+            latents = vae.encode(xin).latent_dist.sample()
+            scale = getattr(self.pipe, "vae_scaling_factor", None)
+            if scale is None:
+                scale = getattr(vae, "scaling_factor", 1.0)
+            return latents * float(scale)
+        except Exception:
+            return None
+
+    def early_attn_maps_with_grad(self, prompt: str, steps: int = 4, layers: str = "early") -> Dict[str, Any]:
+        """Capture early attention tensors from the pipeline without detaching.
+
+        Note: Requires running a short forward pass of the pipeline; this can be expensive
+        and may not backprop to the input image unless the input is part of the forward.
+        Use for weighting/diagnostics primarily.
+        """
+        if self.pipe is None:
+            return {}
+        try:
+            with register_attn_tensor_hooks(self.pipe, layers=layers, limit=steps, requires_grad=True) as bufs:
+                _ = self.pipe(prompt=prompt, num_inference_steps=max(steps, 4), guidance_scale=5.0)
+            if not bufs:
+                return {}
+            L = len(bufs)
+            sigma_weights = torch.linspace(1.0, 0.4, steps=L, device=bufs[0].device)
+            return {"attn_maps": bufs, "sigma_weights": sigma_weights}
+        except Exception:
+            return {}
+
     # -------------------- Differentiable fallback path --------------------
     # When full PixArt/FLUX weights are not available (offline or gated), provide
     # a lightweight, differentiable attention over image patches to supply a

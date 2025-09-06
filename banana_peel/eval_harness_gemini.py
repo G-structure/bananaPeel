@@ -32,7 +32,62 @@ def _mock_edit(img: Image.Image, prompt: str) -> Image.Image:
     return Image.fromarray(arr)
 
 
-def run_eval_suite(images_dir: str, out_dir: str, prompts_json: str, model: str = "gemini-2.5-flash-image-preview") -> str:
+def _try_google_genai_edit(img: Image.Image, prompt: str, model: str) -> Image.Image | None:
+    """Try editing/generating an image via google-genai (Gemini) Images API.
+
+    Returns a PIL.Image if successful, else None.
+    """
+    import io
+    import os
+    api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+    if not api_key:
+        return None
+    try:
+        # Prefer the new google-genai client
+        import google_genai as genai  # type: ignore
+
+        client = genai.Client(api_key=api_key)
+        # Use images.generate if available
+        try:
+            # Synthesize an edit by conditioning on text; true inpaint requires a mask.
+            res = client.images.generate(model=model, prompt=prompt)
+            if hasattr(res, "images") and res.images:
+                data = res.images[0].data
+                return Image.open(io.BytesIO(data))
+        except Exception:
+            pass
+
+        # Try edits endpoint if present (requires a mask); fallback to prompt-only
+        try:
+            buf = io.BytesIO()
+            img.save(buf, format="PNG")
+            buf.seek(0)
+            res = client.images.edits(model=model, image=buf.getvalue(), prompt=prompt)
+            if hasattr(res, "images") and res.images:
+                data = res.images[0].data
+                return Image.open(io.BytesIO(data))
+        except Exception:
+            pass
+    except Exception:
+        # Fallback to legacy client
+        try:
+            import google.generativeai as genai  # type: ignore
+
+            genai.configure(api_key=api_key)
+            m = genai.GenerativeModel(model)
+            # Some SDKs expose generate_image; else use content responses
+            try:
+                r = m.generate_image(prompt=prompt)
+                if r and hasattr(r, "image"):
+                    return Image.open(io.BytesIO(r.image))
+            except Exception:
+                pass
+        except Exception:
+            return None
+    return None
+
+
+def run_eval_suite(images_dir: str, out_dir: str, prompts_json: str, model: str = "imagen-3.0-generate") -> str:
     """Run black-box edits and compute identity deltas vs uncloaked baselines.
 
     If the Gemini API is unavailable, uses a mocked edit function to allow
@@ -66,9 +121,11 @@ def run_eval_suite(images_dir: str, out_dir: str, prompts_json: str, model: str 
             lp_unchanged = float("nan")
 
         for p in prompts:
-            # Replace with actual Gemini call when available
-            edited_uncloaked = _mock_edit(base, p)
-            edited_cloaked = _mock_edit(cloaked, p)
+            # Try real Google Images API; fallback to mock if unavailable
+            real_uncloaked = _try_google_genai_edit(base, p, model)
+            real_cloaked = _try_google_genai_edit(cloaked, p, model)
+            edited_uncloaked = real_uncloaked or _mock_edit(base, p)
+            edited_cloaked = real_cloaked or _mock_edit(cloaked, p)
 
             try:
                 import torch

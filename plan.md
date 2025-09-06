@@ -13,6 +13,7 @@ Done
  - UI updated to new cloaker signature and defaults to offline-safe metrics.
 
 In progress
+- Option A: Wire PixArt VAE latents into LatentVarianceLoss (LA/LE); compute early-step attention mass on VAE latent tokens with differentiable proxy; blend with PixArt-derived step weights.
 - Loss math completion (LA/LE details, PID/SimAC ablations). Attention/early-step integration with true surrogate signals pending (weights/sigmas, CFG desync).
 - Cloaker: broaden EOT (multi-sample per step) and add optimizer restarts + early-stop; persist full draws.
 
@@ -21,7 +22,7 @@ Next
 2) Add tokenizer-based subject-token mapping; refine ring-to-token projection.
 3) Expand EOT grid: samplers {DDIM, DPM++/Euler}, CFG {5,9,12}, JPEG {60,75,85,95}, resize {0.75,0.9,1.0,1.1}, crop ±6%, HSV jitter; add mask area 5–40% with dilation/erosion and inpainting path.
 4) Finalize metrics: cache LPIPS/InsightFace deterministically; add CLI; verify control pairs.
-5) Implement Gemini eval client (env-based auth) and caching; produce results.csv + Markdown table.
+5) Implement Gemini eval client (env-based auth) and caching; produce results.csv + Markdown table. Add black-box-in-the-loop optimizer (query-efficient: bandit/CEM) to optionally run with the Gemini API for white-box-style attacks via decision-only feedback.
 6) UI polish: Fast/Robust presets, display metrics; smoke 3-image thresholds (LPIPS≤0.02, ID delta≥30%).
 7) Robustness sweep + tuning; update defaults; write results.
 

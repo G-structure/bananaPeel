@@ -239,28 +239,63 @@ def cloak_image(image: Image.Image, config: Dict) -> Tuple[Image.Image, List[Dic
                 )
                 eot_draws_step.append(draws)
 
-                # Early-step attention loss (differentiable fallback)
+                # Early-step attention loss
                 tearly = early_loss()  # default zero
                 try:
-                    # Use differentiable proxy attention so gradients flow to pixels
-                    proxy = DiffusersSurrogate(model=cfg.surrogate, device=cfg.device)
-                    pack = proxy.differentiable_attn(x_eot.unsqueeze(0))
-                    attn_maps = pack.get("attn_maps")  # (S,B,T,T)
-                    token_hw = pack.get("token_hw", None)
-                    sigma_w = pack.get("sigma_weights", None)
-                    # Optionally blend weights with PixArt scheduler if available
-                    if surrogate is not None and hasattr(attn_maps, 'shape'):
-                        pix_w = surrogate.get_step_weights(int(attn_maps.shape[0]))
-                        if torch.is_tensor(pix_w):
-                            sigma_w = 0.5 * sigma_w + 0.5 * pix_w[: sigma_w.shape[0]] if sigma_w is not None else pix_w
-                    subject_token_mask = None
-                    if token_hw is not None:
-                        Hp, Wp = token_hw
-                        # Map seam ring (H,W) -> token grid (Hp,Wp)
-                        ring_img = ring[None, None]
-                        ring_grid = F.interpolate(ring_img, size=(Hp, Wp), mode="bilinear", align_corners=False)[0, 0]
-                        subject_token_mask = (ring_grid.flatten() > 0.1).float()
-                    tearly = early_loss(attn_maps=attn_maps, subject_mask=subject_token_mask, sigmas=sigma_w)
+                    if surrogate is not None and cfg.surrogate.lower() in {"pixart", "pixart-sigma"}:
+                        # Prefer operating on VAE latents (Option A): differentiable path
+                        lat = surrogate.encode_image_to_latents_grad(x_eot.unsqueeze(0))
+                        if lat is not None:
+                            # Build a small differentiable attention over VAE latent tokens
+                            B, C, Hlat, Wlat = lat.shape
+                            tokens = lat.view(B, C, Hlat * Wlat).transpose(1, 2)  # (B,T,D)
+                            # Single-head attention via scaled dot product as proxy
+                            q = F.normalize(tokens, dim=-1)
+                            k = F.normalize(tokens, dim=-1)
+                            attn = torch.einsum("btd,bsd->bts", q, k)
+                            attn = attn.softmax(dim=-1)  # (B,T,T)
+                            # Step weights: emulate early preference
+                            S = 4
+                            sigma_w = torch.linspace(1.0, 0.4, steps=S, device=attn.device)
+                            # Subject token mask from ring projected to latent grid
+                            ring_img = ring[None, None]
+                            ring_grid = F.interpolate(ring_img, size=(Hlat, Wlat), mode="bilinear", align_corners=False)[0, 0]
+                            subject_token_mask = (ring_grid.flatten() > 0.1).float()
+                            # Stack S pseudo-steps by reusing the same map (cheap proxy)
+                            attn_maps = attn.unsqueeze(0).repeat(S, 1, 1, 1)  # (S,B,T,T)
+                            tearly = early_loss(attn_maps=attn_maps, subject_mask=subject_token_mask, sigmas=sigma_w)
+                        else:
+                            # Fallback to tiny image attention proxy
+                            proxy = DiffusersSurrogate(model=cfg.surrogate, device=cfg.device)
+                            pack = proxy.differentiable_attn(x_eot.unsqueeze(0))
+                            attn_maps = pack.get("attn_maps")  # (S,B,T,T)
+                            token_hw = pack.get("token_hw", None)
+                            sigma_w = pack.get("sigma_weights", None)
+                            if surrogate is not None and hasattr(attn_maps, 'shape'):
+                                pix_w = surrogate.get_step_weights(int(attn_maps.shape[0]))
+                                if torch.is_tensor(pix_w):
+                                    sigma_w = 0.5 * sigma_w + 0.5 * pix_w[: sigma_w.shape[0]] if sigma_w is not None else pix_w
+                            subject_token_mask = None
+                            if token_hw is not None:
+                                Hp, Wp = token_hw
+                                ring_img = ring[None, None]
+                                ring_grid = F.interpolate(ring_img, size=(Hp, Wp), mode="bilinear", align_corners=False)[0, 0]
+                                subject_token_mask = (ring_grid.flatten() > 0.1).float()
+                            tearly = early_loss(attn_maps=attn_maps, subject_mask=subject_token_mask, sigmas=sigma_w)
+                    else:
+                        # No surrogate: fallback proxy attention on pixels
+                        proxy = DiffusersSurrogate(model=cfg.surrogate, device=cfg.device)
+                        pack = proxy.differentiable_attn(x_eot.unsqueeze(0))
+                        attn_maps = pack.get("attn_maps")
+                        token_hw = pack.get("token_hw", None)
+                        sigma_w = pack.get("sigma_weights", None)
+                        subject_token_mask = None
+                        if token_hw is not None:
+                            Hp, Wp = token_hw
+                            ring_img = ring[None, None]
+                            ring_grid = F.interpolate(ring_img, size=(Hp, Wp), mode="bilinear", align_corners=False)[0, 0]
+                            subject_token_mask = (ring_grid.flatten() > 0.1).float()
+                        tearly = early_loss(attn_maps=attn_maps, subject_mask=subject_token_mask, sigmas=sigma_w)
                 except Exception:
                     pass
                 total_early = total_early + tearly
@@ -296,8 +331,15 @@ def cloak_image(image: Image.Image, config: Dict) -> Tuple[Image.Image, List[Dic
             except Exception:
                 early_val = None
 
-        # Latent variance (no encoder by default)
+        # Latent variance (Option A): use surrogate VAE latents if available
         total_latent = latent_loss()
+        try:
+            if surrogate is not None and cfg.surrogate.lower() in {"pixart", "pixart-sigma"}:
+                lat_adv = surrogate.encode_image_to_latents_grad(x_adv[None])
+                if lat_adv is not None:
+                    total_latent = latent_loss(latents=lat_adv)
+        except Exception:
+            pass
 
         # Identity preservation (keep unedited closeness)
         total_id = torch.zeros((), device=cfg.device, requires_grad=True)

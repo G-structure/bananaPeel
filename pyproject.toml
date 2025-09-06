@@ -23,6 +23,8 @@ dependencies = [
   "einops",
   "Diff-JPEG @ git+https://github.com/necla-ml/Diff-JPEG",
   "pytest>=8.4.2",
+  "google-genai>=0.3.0; python_version >= '3.10'",
+  "google-generativeai>=0.7.0; python_version >= '3.10'",
 ]
 
 [project.optional-dependencies]
