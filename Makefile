@@ -11,6 +11,9 @@ venv:
 sanity:
 	$(PY) scripts/quick_sanity.py
 
+sanity-pixart:
+	$(PY) scripts/pixart_sanity.py
+
 cloak:
 	@[ -n "$(IMG)" ] || (echo "Usage: make cloak IMG=assets/images/alice.png" && exit 1)
 	$(PY) -m banana_peel.cloaker --in $(IMG) --out artifacts/$(notdir $(IMG:.png=_cloaked.png)) --mode dct --profile robust --eps 0.0235

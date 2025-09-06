@@ -9,7 +9,7 @@ Done
 
 In progress
 - Loss math completion (LA/LE details, PID/SimAC ablations) and attention/early-step integration with real surrogate.
-- Cloaker EOT expansion (samplers, CFG sweep, mask sampling with dilation/erosion) and inpaint path.
+- Cloaker EOT expansion (samplers, CFG sweep; inpaint path). Mask sampling + seam ring weighting added.
 
 Next
 1) Integrate PixArt-Σ via diffusers; register cross/self-attn hooks; verify early-step attention stats on a real image.
@@ -47,7 +47,7 @@ Next
 
 * Cloaker loop & parameterizations [Diff-JPEG](https://github.com/necla-ml/Diff-JPEG) [Athalye EOT](https://proceedings.mlr.press/v80/athalye18b/athalye18b.pdf)
 - [x] `banana_peel/cloaker.py`: implement δ parameterization: **pixel L∞** (ε ∈ {4/255, 6/255}) and **DCT high-freq** mask; choose per image via quick LPIPS sweep. (Selection logic TBD.)
-- [x] Add **differentiable JPEG** and **resize/crop/color jitter** into the forward pass; randomize **mask shapes/areas** (5–40%). (Mask sampling pending.)
+- [x] Add **differentiable JPEG** and **resize/crop/color jitter** into the forward pass; randomize **mask shapes/areas** (5–40%). (Mask sampling + seam ring weighting done.)
 - [ ] EOT grid: samplers {DDIM, DPM++}, CFG {5, 9, 12}, seeds, JPEG Q {60,75,85,95}, resize {0.75,0.9,1.0,1.1}, crop ±6%, small HSV jitter.
 - [ ] Optimize with Adam/PGD hybrid; 3–5 restarts; project to norm ball each step; early stop on LPIPS threshold.
 
@@ -59,7 +59,7 @@ Next
 * Metrics & logging [LPIPS](https://github.com/richzhang/PerceptualSimilarity) [InsightFace](https://github.com/deepinsight/insightface)
 - [ ] `banana_peel/metrics.py`: cache LPIPS/InsightFace; expose CLI to compute (original vs cloaked) and (edited vs edited-cloaked) identity deltas.
 - [ ] Log run manifest (config, seeds, model hashes, EOT draws, losses); save attention stats snapshots for QA.
-  - [x] Metrics helpers implemented; caching and CLI pending.
+  - [x] Metrics helpers implemented; CLI for (original vs cloaked) added.
 
 * Black-box eval harness (Nano-Banana) [Gemini API](https://ai.google.dev/gemini-api/docs/image-generation)
 - [ ] `banana_peel/eval_harness_gemini.py`: call **Gemini 2.5 Flash Image** with fixed 8 prompts for each image; collect edited outputs for **cloaked vs uncloaked**.
@@ -85,9 +85,9 @@ Next
 - [ ] Docs: `agents.md`, `deepreach.md`, `plan.md`, `README.md`, `docs/results.md`.
 
 * Command quickstarts (for the agent) [diffusers](https://huggingface.co/docs/diffusers/en/index)
-- [ ] `uv run python -m banana_peel.cloaker --in assets/images/alice.png --out out/alice_cloaked.png --param dct --eps 0.0235`
+- [ ] `uv run python -m banana_peel.cloaker --in assets/images/alice.png --out out/alice_cloaked.png --mode dct --eps 0.0235`
 - [ ] `uv run python -m banana_peel.metrics --orig assets/images/alice.png --cloak out/alice_cloaked.png`
-- [ ] `uv run python -m banana_peel.eval_harness_gemini --images assets/images --cloaked out/ --prompts assets/prompts.json --out artifacts/`
+- [ ] `uv run python -m banana_peel.eval_harness_gemini --images assets/images --prompts assets/prompts.json --out artifacts/`
 - [ ] `uv run python -m banana_peel.ui`
 
 * Definition of done (sign-off) [LPIPS](https://github.com/richzhang/PerceptualSimilarity) [InsightFace](https://github.com/deepinsight/insightface)

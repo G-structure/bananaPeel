@@ -69,7 +69,7 @@ class CloakConfig:
     device: str = "cuda" if torch.cuda.is_available() else "cpu"
 
 
-def _sample_eot(img_t: torch.Tensor) -> torch.Tensor:
+def _sample_eot(img_t: torch.Tensor) -> tuple[torch.Tensor, dict]:
     # EOT: JPEG, resize, mild crop, color jitter
     x = img_t
     q = random.choice([60, 75, 85, 95])
@@ -91,7 +91,14 @@ def _sample_eot(img_t: torch.Tensor) -> torch.Tensor:
     mean = x.mean(dim=(1, 2), keepdim=True)
     x = (x - mean) * c + mean
     x = x * b
-    return x.clamp(0, 1)
+    draws = {
+        "jpeg_q": q,
+        "scale": scale,
+        "crop": [int(top), int(left), int(ch), int(cw)],
+        "brightness": float(b),
+        "contrast": float(c),
+    }
+    return x.clamp(0, 1), draws
 
 
 def _random_mask(h: int, w: int, area_range=(0.05, 0.4)) -> torch.Tensor:
@@ -169,7 +176,7 @@ def cloak_image(image: Image.Image, config: Dict) -> Image.Image:
         x_adv = (x0 + delta_proj).clamp(0, 1)
 
         # EOT sample
-        x_eot = _sample_eot(x_adv)
+        x_eot, draws = _sample_eot(x_adv)
 
         # Surrogate-driven components unavailable → set to zeros with grad
         score_term = torch.zeros((), device=cfg.device, requires_grad=True)
@@ -212,6 +219,7 @@ def cloak_image(image: Image.Image, config: Dict) -> Image.Image:
             manifest.append({
                 "step": t + 1,
                 "loss": float(total.detach().cpu().item()),
+                "eot": draws,
             })
 
     y = (x0 + (projector(delta) if cfg.mode == "pixel" else projector(delta_dct))).clamp(0, 1)
@@ -252,6 +260,7 @@ def main() -> None:
             "seed": args.seed,
             "timestamp": datetime.utcnow().isoformat() + "Z",
         }
+        # NOTE: per-step EOT draws are not persisted here to keep file light; enable if needed.
         Path(args.manifest).parent.mkdir(parents=True, exist_ok=True)
         Path(args.manifest).write_text(json.dumps(man, indent=2))
     print(f"Saved: {args.out}")
