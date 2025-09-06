@@ -37,6 +37,35 @@ make eval
 make ui
 ```
 
+## Gemini API Testing
+
+To test against the real Nano-Banana (Gemini 2.5 Flash Image) API:
+
+1) Set your API key:
+```bash
+export GEMINI_API_KEY=your_api_key_here
+# or
+export GOOGLE_API_KEY=your_api_key_here
+```
+
+2) Run smoke test with justfile:
+```bash
+just gemini-smoke
+```
+
+Or using make:
+```bash
+make eval
+```
+
+## Just Commands (Alternative to Make)
+
+The project includes a `justfile` for additional commands:
+
+- `just gemini-smoke` - Run Gemini smoke test against nano banna API
+- `just sanity` - Run basic sanity check (local, no API)  
+- `just eval-model model_name` - Run evaluation with custom model
+
 ## CLI
 
 ```

@@ -73,9 +73,10 @@ Next
   - [x] Pytest added; 4 tests passing (losses/hooks).
 
 * Black-box eval harness (Nano-Banana) [Gemini API](https://ai.google.dev/gemini-api/docs/image-generation)
-- [ ] `banana_peel/eval_harness_gemini.py`: call **Gemini 2.5 Flash Image** with fixed 8 prompts for each image; collect edited outputs for **cloaked vs uncloaked**.
-- [ ] Produce CSV/Markdown table: per-task identity delta, LPIPS, and pass/fail by robustness grid.
+- [x] `banana_peel/eval_harness_gemini.py`: call **Gemini 2.5 Flash Image** with fixed 8 prompts for each image; collect edited outputs for **cloaked vs uncloaked**.
+- [x] Produce CSV/Markdown table: per-task identity delta, LPIPS, and pass/fail by robustness grid.
   - [x] Mocked offline edits for dry-runs implemented.
+  - [x] **Smoke test setup**: Added `justfile` with `just gemini-smoke` command for testing real Nano-Banana API; requires `GEMINI_API_KEY` or `GOOGLE_API_KEY` environment variable.
 
 * UI & packaging [diffusers](https://huggingface.co/docs/diffusers/en/index)
 - [x] `banana_peel/ui.py`: Gradio app (upload → cloak → choose edit scenario → run black-box eval → show side-by-side + metrics).
@@ -101,6 +102,7 @@ Next
 - [x] `uv run python -m banana_peel.eval_harness_gemini --images assets/images --prompts assets/prompts.json --out artifacts/`
 - [x] `uv run python -m banana_peel.ui`
   - [x] `uv run python scripts/pixart_sanity.py`
+- [x] **Justfile commands**: `just gemini-smoke` (real API test), `just sanity` (local test), `just eval-model model_name` (custom model evaluation)
 
 * Definition of done (sign-off) [LPIPS](https://github.com/richzhang/PerceptualSimilarity) [InsightFace](https://github.com/deepinsight/insightface)
 - [ ] All success criteria met on the eval suite with logs and artifacts.
