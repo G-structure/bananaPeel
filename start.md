@@ -6,18 +6,40 @@
 4) Use uv commands for everything: `uv lock && uv sync`, `uv run …`. Keep runs deterministic (seeds and cuDNN flags) and log configs/EOT draws.
 5) Prioritize minimal, localized changes; maintain passing tests; add tests only where they directly validate your changes.
 
-Hackathon fast path (Nano‑Banana × HunyuanWorld)
-1) Read the new “Hackathon Pivot” sections in `AGENTS.md` and `plan.md`.
-2) Vendor HunyuanWorld‑1.0:
-   - Submodule: `git submodule add https://github.com/Tencent-Hunyuan/HunyuanWorld-1.0 external/HunyuanWorld-1.0 && git submodule update --init --recursive`
-   - Or subtree: `git subtree add --prefix=external/HunyuanWorld-1.0 https://github.com/Tencent-Hunyuan/HunyuanWorld-1.0 main --squash`
-3) Install deps and models for HunyuanWorld (see `scripts/hunyuan_setup.sh` once added), then smoke test:
-   - `uv run python adapters/hunyuan_world_runner.py --prompt "cozy studio" --out artifacts/hunyuan/scene_001`
-4) Configure Nano‑Banana Hackathon Kit credentials in `.env` and run a single generation:
-   - `uv run python scripts/nano_banana_smoke.py --prompt "isometric room with skylight" --out artifacts/nano_banana/img_001.png`
-5) Launch the world UI mode and iterate:
-   - `uv run python ui.py --mode world`
-   - Upload/choose a face image (cloaked by default), generate references via Nano‑Banana, update world via HunyuanWorld, and observe metrics.
+## 🚀 Hackathon fast path (Nano‑Banana × HunyuanWorld) — READY!
+
+✅ **Setup Complete**: HunyuanWorld-1.0 vendored, adapters created, UI integrated!
+
+### Quick Start Commands
+
+1) **Launch the World UI** (interactive mode):
+   ```bash
+   uv run python -m banana_peel.ui --mode world
+   ```
+
+2) **Test Nano-Banana generation** (requires API key):
+   ```bash
+   export GEMINI_API_KEY=your_api_key_here
+   uv run python scripts/nano_banana_smoke.py --prompt "isometric room with skylight"
+   ```
+
+3) **Test HunyuanWorld adapter** (mock mode works without models):
+   ```bash
+   uv run python adapters/hunyuan_world_runner.py --prompt "cozy studio" --out artifacts/hunyuan/scene_001 --lite
+   ```
+
+4) **Full HunyuanWorld setup** (for real 3D generation):
+   ```bash
+   ./scripts/hunyuan_setup.sh
+   export HUGGINGFACE_TOKEN=your_token_here
+   ```
+
+### Interactive Pipeline
+- **Upload face** → **Privacy cloak** → **Nano-Banana reference** → **HunyuanWorld 3D scene**
+- Built-in metrics: LPIPS (visual fidelity) + InsightFace (identity protection)
+- Mock mode available for demo without API credentials
+
+### Original Development Path
 
 Note: All user images are processed through the cloaker to reduce identity transfer; the UI enforces defensive‑only usage. Metrics (LPIPS/InsightFace) are cached to keep the loop responsive.
 
