@@ -84,3 +84,23 @@ def markdown_table(rows: List[Dict[str, Any]]) -> str:
         lines.append("| " + " | ".join(str(r[h]) for h in headers) + " |")
     return "\n".join(lines)
 
+
+if __name__ == "__main__":
+    import argparse
+    from PIL import Image
+    import numpy as np
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--orig", required=True)
+    ap.add_argument("--cloak", required=True)
+    args = ap.parse_args()
+
+    def to_t(p):
+        im = Image.open(p).convert("RGB")
+        arr = torch.from_numpy(np.array(im)).permute(2, 0, 1).float() / 255.0
+        return arr[None]
+
+    a = to_t(args.orig)
+    b = to_t(args.cloak)
+    print("LPIPS:", lpips_score(a, b))
+    print("Identity cosine:", identity_cosine(a, b))

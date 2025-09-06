@@ -23,3 +23,6 @@ ui:
 
 freeze:
 	uv pip freeze > requirements.txt
+
+test:
+	uv run pytest -q

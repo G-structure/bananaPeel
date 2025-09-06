@@ -22,6 +22,7 @@ dependencies = [
   "numpy",
   "einops",
   "Diff-JPEG @ git+https://github.com/necla-ml/Diff-JPEG",
+  "pytest>=8.4.2",
 ]
 
 [project.optional-dependencies]
