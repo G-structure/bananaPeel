@@ -13,9 +13,15 @@ from .eval_harness_gemini import run_eval_suite
 
 
 def _cloak(img: Image.Image, preset: str, eps: float):
-    cfg: Dict = {"mode": "dct" if preset == "Robust" else "pixel", "profile": preset.lower(), "eps": float(eps), "steps": 100 if preset == "Fast" else 150}
-    out = cloak_image(img, cfg)
-    return out
+    cfg: Dict = {
+        "mode": "dct" if preset == "Robust" else "pixel",
+        "profile": preset.lower(),
+        "eps": float(eps),
+        "steps": 100 if preset == "Fast" else 150,
+        "no_id_loss": True,  # default to offline-safe in UI
+    }
+    out_img, _ = cloak_image(img, cfg)
+    return out_img
 
 
 def _evaluate(tmpdir: str):
@@ -46,4 +52,3 @@ def build_ui():
 if __name__ == "__main__":
     ui = build_ui()
     ui.launch()
-

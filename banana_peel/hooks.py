@@ -129,6 +129,7 @@ def register_attn_tensor_hooks(
     pipe: Any,
     layers: Union[str, List[str]] = "early",
     limit: int = 8,
+    requires_grad: bool = False,
 ):
     """Capture averaged attention tensors for selected layers during a forward pass.
 
@@ -155,8 +156,12 @@ def register_attn_tensor_hooks(
                 # Average over heads if present (B, H, T_q, T_k) -> (B, T_q, T_k)
                 if am.ndim == 4:
                     am = am.mean(dim=1)
-                am = am.detach().float().cpu()
-                buffers.append(am)
+                if requires_grad:
+                    # Keep on device and preserve gradient path
+                    buffers.append(am)
+                else:
+                    am = am.detach().float().cpu()
+                    buffers.append(am)
             except Exception:
                 pass
 

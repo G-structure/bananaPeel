@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 import torch
+import torch.nn as nn
+import torch.nn.functional as F
 
 from .hooks import register_cross_attention_hooks, register_attn_tensor_hooks
 
@@ -89,3 +91,91 @@ class DiffusersSurrogate:
         L = len(bufs)
         sigma_weights = torch.linspace(1.0, 0.3, steps=L)
         return {"attn_maps": bufs, "sigma_weights": sigma_weights}
+
+    def get_step_weights(self, steps: int) -> torch.Tensor:
+        """Return heuristic early-step weights based on the pipeline scheduler if available.
+
+        If the pipeline exposes a scheduler with a notion of timesteps/sigmas, convert
+        to a monotonically decreasing weight vector favoring early (noisier) steps.
+        Fallback to linear decay.
+        """
+        device = self.device
+        if self.pipe is None:
+            return torch.linspace(1.0, 0.3, steps=steps, device=device)
+        try:
+            sched = getattr(self.pipe, "scheduler", None)
+            if sched is None:
+                return torch.linspace(1.0, 0.3, steps=steps, device=device)
+            # Best-effort: many schedulers have set_timesteps and/or sigmas
+            if hasattr(sched, "set_timesteps"):
+                sched.set_timesteps(steps, device=device)
+            if hasattr(sched, "sigmas"):
+                s = sched.sigmas.float().to(device)
+                s = (s - s.min()) / (s.max() - s.min() + 1e-6)
+                # ensure length matches steps (trim or interpolate)
+                if s.numel() != steps:
+                    s = torch.linspace(1.0, 0.3, steps=steps, device=device)
+                return s
+        except Exception:
+            pass
+        return torch.linspace(1.0, 0.3, steps=steps, device=device)
+
+    # -------------------- Differentiable fallback path --------------------
+    # When full PixArt/FLUX weights are not available (offline or gated), provide
+    # a lightweight, differentiable attention over image patches to supply a
+    # gradient-carrying proxy for early-step losses. This ensures the cloaker’s
+    # optimization graph remains connected to pixel perturbations.
+
+    class _TinyImageAttn(nn.Module):
+        def __init__(self, patch: int = 16, dim: int = 64, heads: int = 4, layers: int = 2):
+            super().__init__()
+            self.patch = patch
+            self.proj = nn.Conv2d(3, dim, kernel_size=patch, stride=patch)
+            encoder_layers = []
+            for _ in range(layers):
+                encoder_layers.append(nn.MultiheadAttention(dim, heads, batch_first=True))
+            self.enc = nn.ModuleList(encoder_layers)
+
+        def forward(self, x: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor, Tuple[int, int], int]:
+            # x: (B,3,H,W) -> tokens (B, T, D)
+            B, C, H, W = x.shape
+            feats = self.proj(x)  # (B, D, H/ps, W/ps)
+            Bh, D, Hp, Wp = feats.shape
+            tokens = feats.flatten(2).transpose(1, 2)  # (B, T, D)
+            attn_maps = []
+            h = tokens
+            for blk in self.enc:
+                h2, attn = blk(h, h, h, need_weights=True, average_attn_weights=False)
+                # attn: (B, heads, T, T) -> avg over heads
+                am = attn.mean(dim=1)
+                attn_maps.append(am)
+                h = h2
+            # Stack attn maps across layers to emulate early-step captures: (S,B,T,T)
+            A = torch.stack(attn_maps, dim=0)
+            return h, A, (Hp, Wp), self.patch
+
+    def differentiable_attn(self, x: torch.Tensor, steps: int = 4) -> Dict[str, Any]:
+        """Return differentiable attention maps from a tiny image-attention proxy.
+
+        Args:
+            x: (B,3,H,W) in [0,1]
+            steps: number of pseudo-early captures to weight
+
+        Returns:
+            dict with keys:
+                attn_maps: Tensor (B, T, T)
+                sigma_weights: Tensor (steps,) decaying weights (heuristic)
+        """
+        device = x.device
+        # Lazily initialize a small proxy tied to image size by patches
+        patch = 16 if min(x.shape[-2:]) >= 64 else 8
+        dim = 64
+        heads = 4
+        layers = min(steps, 3)
+        model = self._TinyImageAttn(patch=patch, dim=dim, heads=heads, layers=layers).to(device)
+        # Keep model in eval to avoid dropout; gradients still flow to x through ops
+        model.eval()
+        _, attn, hw, patch = model(x)
+        # attn: (S,B,T,T)
+        sigma_weights = torch.linspace(1.0, 0.4, steps=attn.shape[0], device=device)
+        return {"attn_maps": attn, "sigma_weights": sigma_weights, "token_hw": hw, "patch": patch}

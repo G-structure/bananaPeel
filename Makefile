@@ -29,3 +29,14 @@ freeze:
 
 test:
 	uv run pytest -q
+
+metrics:
+	@[ -n "$(IMG)" ] || (echo "Usage: make metrics IMG=assets/images/alice.png" && exit 1)
+	$(PY) scripts/metrics_sanity.py --img $(IMG)
+
+prefetch-metrics:
+	$(PY) scripts/prefetch_metrics.py
+
+fetch-faces:
+	bash scripts/fetch_synthetic_faces.sh 5
+	$(PY) scripts/gen_masks.py --images assets/images --out assets/masks

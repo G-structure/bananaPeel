@@ -95,7 +95,7 @@ class AttentionEarlyStepLoss(nn.Module):
         score_cond: Optional[torch.Tensor] = None,  # (B, ...)
         score_uncond: Optional[torch.Tensor] = None,  # (B, ...)
         sigmas: Optional[torch.Tensor] = None,  # (T,) or (B,)
-        attn_maps: Optional[torch.Tensor] = None,  # (B, H, T_q, T_k)
+        attn_maps: Optional[torch.Tensor] = None,  # (B,T_q,T_k) or (S,B,T_q,T_k)
         subject_mask: Optional[torch.Tensor] = None,  # (T_k,) mask of subject tokens
     ) -> torch.Tensor:
         device = score_cond.device if score_cond is not None else (
@@ -118,14 +118,30 @@ class AttentionEarlyStepLoss(nn.Module):
 
         # Subject-token attention mass (discourage peaky focus on subject tokens)
         if attn_maps is not None:
+            # Determine shape and compute subject-token mass
             if subject_mask is None:
-                # assume last tokens correspond roughly to subject; take last 8 as proxy
                 k = min(8, attn_maps.shape[-1])
                 subject_mask = torch.zeros(attn_maps.shape[-1], device=attn_maps.device)
                 subject_mask[-k:] = 1.0
             subj = subject_mask.view(1, 1, 1, -1)
-            mass = (attn_maps * subj).sum(dim=-1).mean()  # average query attention paid to subject tokens
-            total = total + self.attn_w * mass
+            if attn_maps.ndim == 3:
+                # (B,T_q,T_k)
+                mass = (attn_maps * subj.squeeze(1)).sum(dim=-1).mean()
+                total = total + self.attn_w * mass
+            elif attn_maps.ndim == 4:
+                # Could be (S,B,T_q,T_k) or (B,H,T_q,T_k). If sigmas matches first dim, treat as S.
+                if sigmas is not None and attn_maps.shape[0] == sigmas.shape[0]:
+                    A = attn_maps  # (S,B,T_q,T_k)
+                    # weight by normalized sigmas (prefer early steps)
+                    w = sigmas / (sigmas.max() + 1e-6)
+                    w = w.view(-1, 1, 1, 1)
+                    mass = (A * subj).sum(dim=-1).mean(dim=-1)  # (S,B)
+                    mass = (mass * w.squeeze(-1).squeeze(-1).squeeze(-1)).mean()
+                    total = total + self.attn_w * mass
+                else:
+                    # assume heads dimension, average over it
+                    mass = (attn_maps.mean(dim=1) * subj.squeeze(1)).sum(dim=-1).mean()
+                    total = total + self.attn_w * mass
 
         return total
 
@@ -194,4 +210,3 @@ class JPEGConsistencyLoss(nn.Module):
         xq = jpeg_fn(x, quality=75)
         xr = resize_fn(x, scale=0.9, mode="bilinear")
         return self.weight * (F.l1_loss(x, xq) + F.l1_loss(x, xr))
-
