@@ -201,17 +201,30 @@ def cloak_image(image: Image.Image, config: Dict) -> Image.Image:
         attn_stats = None
         if surrogate is not None and (t % 10 == 0 or t == cfg.steps - 1):
             try:
+                # Stats (for quick monitoring)
                 attn_stats = surrogate.sample_and_probe(
                     prompt=cfg.prompt, steps=cfg.probe_steps, guidance_scale=cfg.guidance_scale, subject_tokens=["person"]
                 )
-                # Aggregate a simple scalar to log (not used for grad)
-                if attn_stats:
-                    layer_means = [v.get("attn_mean", 0.0) for v in attn_stats.values()]
-                    attn_scalar = float(sum(layer_means) / max(1, len(layer_means)))
-                else:
-                    attn_scalar = None
+                # Maps (for diagnostic early-step loss value)
+                early_val = None
+                pack = surrogate.sample_attn_maps(prompt=cfg.prompt, steps=cfg.probe_steps, guidance_scale=cfg.guidance_scale)
+                if pack and "attn_maps" in pack:
+                    first = pack["attn_maps"][0]
+                    Tk = first.shape[-1]
+                    k = min(8, Tk)
+                    subj_mask = torch.zeros(Tk)
+                    subj_mask[-k:] = 1.0
+                    maps = torch.stack(pack["attn_maps"], dim=0).mean(dim=0)  # (B,Tq,Tk)
+                    sig = pack.get("sigma_weights", torch.ones(len(pack["attn_maps"])) )
+                    # Compute diagnostic scalar (no gradient)
+                    early_val = (
+                        early_loss(attn_maps=maps, subject_mask=subj_mask, sigmas=sig)
+                        .detach()
+                        .cpu()
+                        .item()
+                    )
             except Exception:
-                attn_scalar = None
+                early_val = None
 
         # Latent variance (no encoder by default)
         total_latent = latent_loss()
@@ -252,6 +265,8 @@ def cloak_image(image: Image.Image, config: Dict) -> Image.Image:
             }
             if attn_stats is not None:
                 mrec["attn_stats"] = {k: {kk: float(vv) for kk, vv in v.items()} for k, v in attn_stats.items()}
+            if 'early_val' in locals() and early_val is not None:
+                mrec["early_loss_diag"] = float(early_val)
             manifest.append(mrec)
 
     y = (x0 + (projector(delta) if cfg.mode == "pixel" else projector(delta_dct))).clamp(0, 1)

@@ -5,7 +5,7 @@ from typing import Any, Dict, Optional
 
 import torch
 
-from .hooks import register_cross_attention_hooks
+from .hooks import register_cross_attention_hooks, register_attn_tensor_hooks
 
 
 class DiffusersSurrogate:
@@ -72,3 +72,20 @@ class DiffusersSurrogate:
                 continue
         return out
 
+    @torch.no_grad()
+    def sample_attn_maps(self, prompt: str, steps: int = 6, guidance_scale: float = 5.0, layers: str = "early") -> Dict[str, Any]:
+        """Run a short generation and capture averaged attention tensors from early layers.
+
+        Returns a dict with keys:
+        - attn_maps: List[Tensor (B,Tq,Tk)] possibly shorter than steps
+        - sigma_weights: Tensor (L,) heuristic weights decaying over captures
+        """
+        if self.pipe is None:
+            return {}
+        with register_attn_tensor_hooks(self.pipe, layers=layers, limit=8) as bufs:
+            _ = self.pipe(prompt=prompt, num_inference_steps=steps, guidance_scale=guidance_scale)
+        if not bufs:
+            return {}
+        L = len(bufs)
+        sigma_weights = torch.linspace(1.0, 0.3, steps=L)
+        return {"attn_maps": bufs, "sigma_weights": sigma_weights}

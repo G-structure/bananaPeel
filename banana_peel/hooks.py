@@ -124,6 +124,65 @@ def register_cross_attention_hooks(
                 pass
 
 
+@contextmanager
+def register_attn_tensor_hooks(
+    pipe: Any,
+    layers: Union[str, List[str]] = "early",
+    limit: int = 8,
+):
+    """Capture averaged attention tensors for selected layers during a forward pass.
+
+    Returns a list that will be populated in-place with up to `limit` attention tensors
+    (averaged over heads), each of shape (B, T_q, T_k) or similar.
+    """
+    buffers: List[torch.Tensor] = []
+    handles: List[Any] = []
+
+    def _hook(name: str):
+        def fn(mod: torch.nn.Module, inp: Tuple[torch.Tensor, ...], out: Any):
+            nonlocal buffers
+            if len(buffers) >= limit:
+                return
+            try:
+                attn_map: Optional[torch.Tensor] = None
+                if isinstance(out, tuple) and len(out) and torch.is_tensor(out[-1]) and out[-1].ndim >= 3:
+                    attn_map = out[-1]
+                elif torch.is_tensor(out) and out.ndim >= 3:
+                    attn_map = out
+                if attn_map is None:
+                    return
+                am = attn_map
+                # Average over heads if present (B, H, T_q, T_k) -> (B, T_q, T_k)
+                if am.ndim == 4:
+                    am = am.mean(dim=1)
+                am = am.detach().float().cpu()
+                buffers.append(am)
+            except Exception:
+                pass
+
+        return fn
+
+    for name, mod in pipe.named_modules() if hasattr(pipe, "named_modules") else []:
+        if not _module_is_attention(mod, name):
+            continue
+        if not _should_hook_layer(name, layers):
+            continue
+        try:
+            h = mod.register_forward_hook(_hook(name))
+            handles.append(h)
+        except Exception:
+            continue
+
+    try:
+        yield buffers
+    finally:
+        for h in handles:
+            try:
+                h.remove()
+            except Exception:
+                pass
+
+
 def compute_seam_ring(mask: torch.Tensor, inner: int = 1, outer: int = 3) -> torch.Tensor:
     """Compute a ring weight map around binary mask seams.
 

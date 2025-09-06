@@ -41,6 +41,10 @@ We don’t know Nano-Banana’s exact internals. Two plausible paths: **(1) VAE/
 - **Black-box ID loss**: always include InsightFace distance in the loss; it transfers regardless of editor internals. [InsightFace](https://github.com/deepinsight/insightface)
 - **Mask-boundary instability**: add ring-weighting at hole borders to break stitching in partial edits. [Diffusers FLUX API](https://huggingface.co/docs/diffusers/en/api/pipelines/flux)
 
+### Plan discipline
+- Always keep `plan.md` up to date. At the start of each work session and after completing a meaningful step, update the checklist: move items from “Next” → “In progress” → “Done”, tick relevant boxes, and record brief notes if scope changes.
+- Reflect new commands, scripts, or flags in the “Command quickstarts” section as they are introduced.
+
 ## Inputs, outputs, and contracts
 - **Input**: RGB image (PNG/JPEG), optional face bbox or mask; config with EOT ranges & budget ε.
 - **Output**: cloaked image (PNG), run manifest (JSON) with losses, EOT draws, hashes, metrics; artifacts folder with black-box edits & tables.
