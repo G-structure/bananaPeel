@@ -12,23 +12,29 @@
 
 ### Quick Start Commands
 
-1) **Launch the World UI** (interactive mode):
+1) **Launch the Web UI** (immersive 3D viewer):
+   ```bash
+   ./scripts/launch_webui.sh
+   # Open http://127.0.0.1:8000 in your browser
+   ```
+
+2) **Launch the Gradio UI** (traditional interface):
    ```bash
    uv run python -m banana_peel.ui --mode world
    ```
 
-2) **Test Nano-Banana generation** (requires API key):
+3) **Test Nano-Banana generation** (requires API key):
    ```bash
    export GEMINI_API_KEY=your_api_key_here
    uv run python scripts/nano_banana_smoke.py --prompt "isometric room with skylight"
    ```
 
-3) **Test HunyuanWorld adapter** (mock mode works without models):
+4) **Test HunyuanWorld adapter** (mock mode works without models):
    ```bash
    uv run python adapters/hunyuan_world_runner.py --prompt "cozy studio" --out artifacts/hunyuan/scene_001 --lite
    ```
 
-4) **Full HunyuanWorld setup** (for real 3D generation):
+5) **Full HunyuanWorld setup** (for real 3D generation):
    ```bash
    ./scripts/hunyuan_setup.sh
    export HUGGINGFACE_TOKEN=your_token_here

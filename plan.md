@@ -27,7 +27,9 @@ Polish & Submission (Day 4–5) 🔄 **IN PROGRESS**
 
 Command Quickstarts ✅ **IMPLEMENTED**
 - Vendor repo (completed via git subtree): ✅
-- World UI launch:
+- **Web UI launch** (immersive 3D viewer):
+  - `./scripts/launch_webui.sh` → http://127.0.0.1:8000
+- **Gradio UI launch** (traditional interface):
   - `uv run python -m banana_peel.ui --mode world`
 - Hunyuan smoke test:
   - `uv run python adapters/hunyuan_world_runner.py --prompt "cozy studio" --out artifacts/hunyuan/scene_001 --lite`

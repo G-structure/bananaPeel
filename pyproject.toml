@@ -33,6 +33,11 @@ hunyuan = [
     "open3d>=0.19.0",
     "trimesh>=4.8.1",
 ]
+webui = [
+    "fastapi>=0.116.1",
+    "uvicorn>=0.35.0",
+    "python-multipart>=0.0.20",
+]
 
 [tool.setuptools]
 

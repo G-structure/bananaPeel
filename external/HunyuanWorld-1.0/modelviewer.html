@@ -377,6 +377,58 @@
             camera.updateProjectionMatrix();
             renderer.setSize(window.innerWidth, window.innerHeight);
         });
+
+        // BananaPeel Message Bridge for Web UI Integration
+        (function() {
+            async function loadFromURL(url) {
+                try {
+                    console.log('Loading world from URL:', url);
+                    const response = await fetch(url);
+                    if (!response.ok) throw new Error(`Fetch failed: ${url} (${response.status})`);
+                    
+                    const blob = await response.blob();
+                    const filename = url.split('/').pop() || 'world';
+                    
+                    // Create a File object from the blob for the existing loader
+                    const file = new File([blob], filename, { type: blob.type });
+                    
+                    // Use the existing file loading logic
+                    loadFile(file);
+                    
+                    console.log('World loaded successfully from:', url);
+                } catch (error) {
+                    console.error('Failed to load world from URL:', error);
+                    // Show error to user
+                    document.getElementById('loading').textContent = `Error loading world: ${error.message}`;
+                    document.getElementById('loading').style.display = 'block';
+                }
+            }
+            
+            // Listen for messages from parent window
+            window.addEventListener('message', (event) => {
+                // Security: only accept messages from same origin
+                if (event.origin !== window.location.origin) {
+                    console.warn('Rejected message from origin:', event.origin);
+                    return;
+                }
+                
+                const data = event.data || {};
+                console.log('Received message:', data);
+                
+                if (data.type === 'load-world' && data.url) {
+                    loadFromURL(data.url).catch(console.error);
+                } else if (data.type === 'ping') {
+                    // Respond to health checks
+                    event.source.postMessage({ type: 'pong', ready: true }, event.origin);
+                }
+            });
+            
+            // Notify parent that viewer is ready
+            if (window.parent !== window) {
+                window.parent.postMessage({ type: 'viewer-ready' }, window.location.origin);
+                console.log('Viewer ready message sent to parent');
+            }
+        })();
     </script>
 </body>
 </html>
