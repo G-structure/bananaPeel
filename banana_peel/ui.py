@@ -24,9 +24,12 @@ def _cloak(img: Image.Image, preset: str, eps: float):
     return out_img
 
 
-def _evaluate(tmpdir: str):
+def _evaluate():
+    # Use default repo paths for a simple, offline-friendly evaluation.
+    images_dir = str(Path("assets/images"))
+    out_dir = str(Path("artifacts"))
     prompts = str(Path("assets/prompts.json"))
-    return run_eval_suite(str(Path(tmpdir) / "images"), str(Path(tmpdir) / "artifacts"), prompts)
+    return run_eval_suite(images_dir, out_dir, prompts)
 
 
 def build_ui():

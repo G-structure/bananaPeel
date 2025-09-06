@@ -207,6 +207,10 @@ class JPEGConsistencyLoss(nn.Module):
 
     def forward(self, x: torch.Tensor, jpeg_fn, resize_fn) -> torch.Tensor:
         # x: (B,3,H,W) in [0,1]
+        # Ensure all comparisons happen at the original resolution to avoid
+        # broadcasting/shape mismatches when resize scales change HxW.
+        B, C, H, W = x.shape
         xq = jpeg_fn(x, quality=75)
-        xr = resize_fn(x, scale=0.9, mode="bilinear")
+        xr_small = resize_fn(x, scale=0.9, mode="bilinear")
+        xr = F.interpolate(xr_small, size=(H, W), mode="bilinear", align_corners=False)
         return self.weight * (F.l1_loss(x, xq) + F.l1_loss(x, xr))
