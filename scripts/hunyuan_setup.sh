@@ -51,22 +51,36 @@ fi
 
 ## MoGe install moved to project root section below
 
-echo "🔧 Setting up Draco (for mesh export - optional)..."
+echo "🔧 Setting up Draco (for mesh export)..."
+DRACO_BIN="$(pwd)/draco/build/bin"
 if ! command -v draco_encoder &> /dev/null; then
-    echo "⚠️  Draco not found. Installing..."
+    echo "⚠️  Draco not found in PATH. Building local copy..."
     if [[ ! -d "draco" ]]; then
         git clone https://github.com/google/draco.git
-        cd draco
-        mkdir -p build
-        cd build
-        cmake ..
-        make
-        # Note: sudo make install would need elevated permissions
-        echo "📝 Note: Run 'sudo make install' manually in external/HunyuanWorld-1.0/draco/build/ for Draco mesh export support"
-        cd ../..
+    fi
+    cd draco
+    mkdir -p build
+    cd build
+    cmake ..
+    make -j"$(nproc)"
+    cd ../..
+    # Stage local binaries to a predictable location
+    mkdir -p "$(pwd)/bin"
+    if [[ -f "${DRACO_BIN}/draco_encoder" ]]; then
+        cp -f "${DRACO_BIN}/draco_encoder" "$(pwd)/bin/"
+        cp -f "${DRACO_BIN}/draco_decoder" "$(pwd)/bin/" 2>/dev/null || true
+        echo "✅ Draco built locally at external/HunyuanWorld-1.0/bin/draco_encoder"
+    else
+        echo "❌ Draco build did not produce draco_encoder. Please check build logs."
     fi
 else
-    echo "✅ Draco already installed"
+    echo "✅ Draco already available on PATH"
+fi
+
+# If a project-local venv exists, drop binaries there for convenience
+if [[ -d "${ROOT}/.hunyuan-env/bin" ]]; then
+  cp -f "$(pwd)/bin/draco_encoder" "${ROOT}/.hunyuan-env/bin/" 2>/dev/null || true
+  cp -f "$(pwd)/bin/draco_decoder" "${ROOT}/.hunyuan-env/bin/" 2>/dev/null || true
 fi
 
 echo "🔑 Setting up HuggingFace authentication..."

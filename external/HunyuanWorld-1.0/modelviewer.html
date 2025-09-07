@@ -382,18 +382,32 @@
         (function() {
             async function loadFromURL(url) {
                 try {
-                    console.log('Loading world from URL:', url);
+                    console.log('Loading world from URL (fixed version):', url);
                     const response = await fetch(url);
                     if (!response.ok) throw new Error(`Fetch failed: ${url} (${response.status})`);
                     
                     const blob = await response.blob();
                     const filename = url.split('/').pop() || 'world';
+                    console.log('Creating file with name:', filename, 'size:', blob.size);
                     
                     // Create a File object from the blob for the existing loader
                     const file = new File([blob], filename, { type: blob.type });
                     
-                    // Use the existing file loading logic
-                    loadFile(file);
+                    // Simulate file input with the loaded file
+                    const fileInput = document.getElementById('file-input');
+                    if (!fileInput) {
+                        throw new Error('File input element not found');
+                    }
+                    
+                    const dataTransfer = new DataTransfer();
+                    dataTransfer.items.add(file);
+                    fileInput.files = dataTransfer.files;
+                    
+                    console.log('Triggering file input change event with', fileInput.files.length, 'files');
+                    
+                    // Trigger the file input change event
+                    const changeEvent = new Event('change', { bubbles: true });
+                    fileInput.dispatchEvent(changeEvent);
                     
                     console.log('World loaded successfully from:', url);
                 } catch (error) {

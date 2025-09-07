@@ -2,3 +2,6 @@ banana_peel.egg-info
 .npm-global/
 banana_peel/__pycache__
 .env
+
+*.whl
+**/*.whl
