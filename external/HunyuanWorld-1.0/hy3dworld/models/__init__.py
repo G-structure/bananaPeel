@@ -17,13 +17,24 @@ from .pano_generator import Image2PanoramaPipelines
 # Text to Panorama
 from .pano_generator import Text2PanoramaPipelines
 
-# Scene Generation
-from .pipelines import FluxPipeline, FluxFillPipeline
-from .layer_decomposer import LayerDecomposition
-from .world_composer import WorldComposer
-
+# Defer scene-generation imports to avoid heavy deps when only pano is used
 __all__ = [
     "Image2PanoramaPipelines", "Text2PanoramaPipelines",
-    "FluxPipeline", "FluxFillPipeline",
-    "LayerDecomposition", "WorldComposer",
 ]
+
+# Lazy accessors for scene-generation components (imported only when used)
+def FluxPipeline(*args, **kwargs):
+    from .pipelines import FluxPipeline as _FluxPipeline
+    return _FluxPipeline(*args, **kwargs)
+
+def FluxFillPipeline(*args, **kwargs):
+    from .pipelines import FluxFillPipeline as _FluxFillPipeline
+    return _FluxFillPipeline(*args, **kwargs)
+
+def LayerDecomposition(*args, **kwargs):
+    from .layer_decomposer import LayerDecomposition as _LayerDecomposition
+    return _LayerDecomposition(*args, **kwargs)
+
+def WorldComposer(*args, **kwargs):
+    from .world_composer import WorldComposer as _WorldComposer
+    return _WorldComposer(*args, **kwargs)

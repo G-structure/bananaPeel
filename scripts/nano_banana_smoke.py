@@ -40,10 +40,10 @@ def setup_gemini_client():
 
 def generate_image_with_gemini(prompt: str, 
                               output_path: str,
-                              model_name: str = "gemini-2.5-flash",
+                              model_name: str = "gemini-2.5-flash-image-preview",
                               seed: Optional[int] = None) -> dict:
     """
-    Generate image using Gemini 2.5 Flash Image
+    Generate image using Gemini 2.5 Flash Image (Nano-Banana)
     
     Args:
         prompt: Text prompt for image generation
@@ -57,47 +57,42 @@ def generate_image_with_gemini(prompt: str,
     if not GEMINI_AVAILABLE:
         raise RuntimeError("google-generativeai not available. Install with: uv add google-generativeai")
     
-    client = setup_gemini_client()
-    
     try:
         print(f"🎨 Generating image with {model_name}...")
         print(f"📝 Prompt: '{prompt}'")
         
-        # Note: This is a placeholder implementation as the exact API for image generation
-        # with Gemini 2.5 Flash may differ. Update based on actual Nano-Banana Hackathon Kit docs
+        # Use the new google.genai client API for Gemini 2.5 Flash Image
+        from google import genai
+        from io import BytesIO
         
-        model = client.GenerativeModel(model_name)
+        # Configure API key
+        api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+        if not api_key:
+            raise ValueError("API key not found. Set GEMINI_API_KEY environment variable.")
         
-        # Generate content - exact API may vary
-        response = model.generate_content([
-            f"Generate an image: {prompt}",
-            # Add any specific image generation parameters here
-        ])
+        client = genai.Client(api_key=api_key)
         
-        # Extract image data - this will need adjustment based on actual API
-        if hasattr(response, 'image'):
-            image = response.image
-        elif hasattr(response, 'parts'):
-            # Handle multi-part response
-            image_part = None
-            for part in response.parts:
-                if hasattr(part, 'inline_data') and part.inline_data.mime_type.startswith('image/'):
-                    image_part = part
-                    break
-            if image_part:
-                # Convert from base64 or bytes to PIL Image
-                from io import BytesIO
-                import base64
-                image_data = base64.b64decode(image_part.inline_data.data)
-                image = Image.open(BytesIO(image_data))
-            else:
-                raise ValueError("No image found in response")
-        else:
-            # Fallback - may need to extract differently based on actual API
-            raise ValueError("Image extraction method needs implementation for actual Nano-Banana API")
+        # Generate image using the correct API
+        response = client.models.generate_content(
+            model=model_name,
+            contents=[prompt],
+        )
+        
+        # Extract image from response
+        image = None
+        for part in response.candidates[0].content.parts:
+            if part.inline_data is not None:
+                # Convert inline data to PIL Image
+                image = Image.open(BytesIO(part.inline_data.data))
+                break
+        
+        if image is None:
+            raise ValueError("No image found in response")
         
         # Save image
-        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        output_dir = os.path.dirname(output_path)
+        if output_dir:  # Only create directory if there is a directory component
+            os.makedirs(output_dir, exist_ok=True)
         image.save(output_path)
         
         return {
@@ -157,7 +152,9 @@ def mock_generate_image(prompt: str, output_path: str, **kwargs) -> dict:
         y_offset += 20
     
     # Save image
-    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    output_dir = os.path.dirname(output_path)
+    if output_dir:  # Only create directory if there is a directory component
+        os.makedirs(output_dir, exist_ok=True)
     image.save(output_path)
     
     return {
@@ -180,7 +177,7 @@ def main():
                        default="artifacts/nano_banana/img_001.png", 
                        help="Output image path")
     parser.add_argument("--model", type=str,
-                       default="gemini-2.5-flash",
+                       default="gemini-2.5-flash-image-preview",
                        help="Gemini model name")
     parser.add_argument("--seed", type=int, help="Random seed")
     parser.add_argument("--mock", action="store_true", 

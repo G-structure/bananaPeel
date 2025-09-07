@@ -19,9 +19,9 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 try:
-    from sageattention import sageattn
-except:
-    pass
+    from sageattention import sageattn  # type: ignore
+except Exception:
+    sageattn = None  # Fallback to SDPA if not available
 
 class FluxFp8AttnProcessor2_0:
     """fp8 Attention processor used typically in processing the SD3-like self-attention projections."""
@@ -90,8 +90,16 @@ class FluxFp8AttnProcessor2_0:
             query = apply_rotary_emb(query, image_rotary_emb)
             key = apply_rotary_emb(key, image_rotary_emb)
 
-        
-        hidden_states = sageattn(query, key, value, tensor_layout="HND", is_causal=False)
+        # Use SageAttention if available; otherwise fall back to SDPA
+        if sageattn is not None:
+            hidden_states = sageattn(query, key, value, tensor_layout="HND", is_causal=False)
+        else:
+            # torch SDPA expects (..., seq_len, head_dim)
+            q = query.transpose(1, 2)
+            k = key.transpose(1, 2)
+            v = value.transpose(1, 2)
+            hidden_states = F.scaled_dot_product_attention(q, k, v, is_causal=False)
+            hidden_states = hidden_states.transpose(1, 2)
         hidden_states = hidden_states.transpose(1, 2).reshape(batch_size, -1, attn.heads * head_dim)
         hidden_states = hidden_states.to(query.dtype)
 

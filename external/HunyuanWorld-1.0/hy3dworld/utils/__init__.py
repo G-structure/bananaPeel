@@ -26,8 +26,6 @@ from .general_utils import (
     seed_all,
     colorize_depth_maps,
 )
-from .pano_depth_utils import coords_grid, build_depth_model, pred_pano_depth
-
 __all__ = [
     "process_file", "pano_sheet_warping", "depth_match",
     "get_no_fg_img", "get_fg_mask", "get_bg_mask",
@@ -35,3 +33,16 @@ __all__ = [
     "sheet_warping", "seed_all", "colorize_depth_maps", "Perspective",
     "coords_grid", "build_depth_model", "pred_pano_depth"
 ]
+
+# Lazy wrappers to avoid importing heavy pano depth deps (moge) at package import time
+def coords_grid(*args, **kwargs):
+    from .pano_depth_utils import coords_grid as _coords_grid
+    return _coords_grid(*args, **kwargs)
+
+def build_depth_model(*args, **kwargs):
+    from .pano_depth_utils import build_depth_model as _build_depth_model
+    return _build_depth_model(*args, **kwargs)
+
+def pred_pano_depth(*args, **kwargs):
+    from .pano_depth_utils import pred_pano_depth as _pred_pano_depth
+    return _pred_pano_depth(*args, **kwargs)

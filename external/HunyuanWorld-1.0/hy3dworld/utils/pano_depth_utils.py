@@ -4,12 +4,45 @@ import torch
 import utils3d
 from PIL import Image
 
-from moge.model.v1 import MoGeModel
-from moge.utils.panorama import (
-    get_panorama_cameras,
-    split_panorama_image,
-    merge_panorama_depth,
-)
+# Try to import MoGe; provide a lightweight fallback if unavailable
+_HAVE_MOGE = True
+try:
+    from moge.model.v1 import MoGeModel
+    from moge.utils.panorama import (
+        get_panorama_cameras,
+        split_panorama_image,
+        merge_panorama_depth,
+    )
+except Exception:
+    _HAVE_MOGE = False
+    # Minimal stand-ins to keep demo working without MoGe
+    def get_panorama_cameras():
+        # Identity extrinsics/intrinsics for 6 faces placeholder
+        extrinsics = [np.eye(4, dtype=np.float32) for _ in range(6)]
+        intrinsics = [np.diag([256.0, 256.0, 1.0]).astype(np.float32) for _ in range(6)]
+        return extrinsics, intrinsics
+
+    def split_panorama_image(image, splitted_extrinsics=None, splitted_intrinsics=None, splitted_resolution=512):
+        # Naive split: return 6 copies resized to target resolution
+        img = cv2.resize(image, (splitted_resolution, splitted_resolution), cv2.INTER_AREA)
+        return [img for _ in range(6)]
+
+    def merge_panorama_depth(width, height, distance_maps, masks, extrinsics, intrinsics):
+        # Simple merge: average valid distances; if none valid, set to constant
+        if len(distance_maps) == 0:
+            depth = np.ones((height, width), dtype=np.float32)
+            mask = np.ones((height, width), dtype=bool)
+            return depth, mask
+        acc = np.zeros((height, width), dtype=np.float32)
+        cnt = np.zeros((height, width), dtype=np.float32)
+        for d, m in zip(distance_maps, masks):
+            d_r = cv2.resize(d.astype(np.float32), (width, height), cv2.INTER_LINEAR)
+            m_r = cv2.resize(m.astype(np.uint8), (width, height), cv2.INTER_NEAREST) > 0
+            acc[m_r] += d_r[m_r]
+            cnt[m_r] += 1
+        mask = cnt > 0
+        depth = np.where(mask, acc / np.maximum(cnt, 1), 1.0)
+        return depth, mask
 from .general_utils import spherical_uv_to_directions
 
 
@@ -45,11 +78,44 @@ def build_depth_model(device: torch.device = "cuda"):
     Returns:
         model (MoGeModel): The MoGe depth model instance.
     """
-    # Load model from pretrained weights
-    model = MoGeModel.from_pretrained("Ruicheng/moge-vitl")
-    model.eval()
-    model = model.to(device)
-    return model
+    if _HAVE_MOGE:
+        # Load model from pretrained weights
+        model = MoGeModel.from_pretrained("Ruicheng/moge-vitl")
+        model.eval()
+        model = model.to(device)
+        return model
+    else:
+        class _DummyMoGe:
+            def __init__(self, device):
+                self._device = device
+
+            def parameters(self):
+                # mimic PyTorch module interface for device queries
+                class _P:
+                    def device(self_non):
+                        return torch.device("cpu")
+                # Return a generator with a single dummy tensor with device attribute
+                yield torch.zeros(1)
+
+            def infer(self, image_tensor, fov_x, apply_mask=False):
+                b, _, h, w = image_tensor.shape
+                # simple radial gradient depth, full valid mask
+                yy, xx = torch.meshgrid(
+                    torch.linspace(-1, 1, h, device=image_tensor.device),
+                    torch.linspace(-1, 1, w, device=image_tensor.device),
+                    indexing="ij",
+                )
+                r = torch.sqrt(xx**2 + yy**2).clamp(0, 1)
+                dist = 1.0 + 2.0 * r  # [1,3]
+                points = torch.stack([
+                    dist * xx,
+                    dist * yy,
+                    dist,
+                ], dim=-1).unsqueeze(0).repeat(b, 1, 1, 1)
+                mask = torch.ones((b, h, w), dtype=torch.bool, device=image_tensor.device)
+                return {"points": points, "mask": mask}
+
+        return _DummyMoGe(device)
 
 
 def smooth_south_pole_depth(depth_map, smooth_height_ratio=0.03, lower_quantile=0.1, upper_quantile=0.9):

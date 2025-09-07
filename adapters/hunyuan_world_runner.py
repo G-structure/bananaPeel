@@ -12,6 +12,45 @@ from pathlib import Path
 from typing import Optional, List, Dict, Any
 from PIL import Image
 import torch
+from typing import Optional, List, Dict, Any
+
+def _get_env_var(name: str) -> Optional[str]:
+    v = os.environ.get(name)
+    if v:
+        return v.strip()
+    return None
+
+def _read_hf_token_from_envfile(repo_root: Path) -> Optional[str]:
+    env_path = repo_root / ".env"
+    if not env_path.exists():
+        return None
+    for line in env_path.read_text().splitlines():
+        if line.strip().startswith("HUGGINGFACE_TOKEN="):
+            return line.split("=", 1)[1].strip()
+        if line.strip().startswith("HF_TOKEN="):
+            return line.split("=", 1)[1].strip()
+        if line.strip().startswith("HUGGINGFACE_HUB_TOKEN="):
+            return line.split("=", 1)[1].strip()
+    return None
+
+def _ensure_hf_auth(repo_root: Path) -> Optional[str]:
+    """Resolve and activate HF auth from env or .env, returns token if found."""
+    token = (
+        _get_env_var("HUGGINGFACE_HUB_TOKEN")
+        or _get_env_var("HF_TOKEN")
+        or _get_env_var("HUGGINGFACE_TOKEN")
+        or _read_hf_token_from_envfile(repo_root)
+    )
+    if token:
+        # Normalize env for downstream libs
+        os.environ.setdefault("HUGGINGFACE_HUB_TOKEN", token)
+        os.environ.setdefault("HF_TOKEN", token)
+        try:
+            from huggingface_hub import login
+            login(token=token, add_to_git_credential=False, write_permission=False)
+        except Exception:
+            pass
+    return token
 
 # Add HunyuanWorld to path
 REPO_ROOT = Path(__file__).parent.parent
@@ -19,15 +58,23 @@ HUNYUAN_PATH = REPO_ROOT / "external" / "HunyuanWorld-1.0"
 sys.path.insert(0, str(HUNYUAN_PATH))
 
 try:
-    from hy3dworld import LayerDecomposition, WorldComposer
-    from hy3dworld import Text2PanoramaPipelines, Image2PanoramaPipelines
-    from hy3dworld.utils import process_file
-    from hy3dworld.AngelSlim.gemm_quantization_processor import FluxFp8GeMMProcessor
-    from hy3dworld.AngelSlim.attention_quantization_processor import FluxFp8AttnProcessor2_0
+    # Prefer package if available (pip installed)
+    from hunyuanworld import Text2PanoramaPipelines, Image2PanoramaPipelines
+    from hunyuanworld.AngelSlim.gemm_quantization_processor import FluxFp8GeMMProcessor
+    from hunyuanworld.AngelSlim.attention_quantization_processor import FluxFp8AttnProcessor2_0
     HUNYUAN_AVAILABLE = True
-except ImportError as e:
-    HUNYUAN_AVAILABLE = False
-    IMPORT_ERROR = str(e)
+    WORLD_BACKEND = "hunyuanworld"
+except ImportError:
+    try:
+        # Fallback to vendored local module
+        from hy3dworld import Text2PanoramaPipelines, Image2PanoramaPipelines
+        from hy3dworld.AngelSlim.gemm_quantization_processor import FluxFp8GeMMProcessor
+        from hy3dworld.AngelSlim.attention_quantization_processor import FluxFp8AttnProcessor2_0
+        HUNYUAN_AVAILABLE = True
+        WORLD_BACKEND = "hy3dworld"
+    except ImportError as e:
+        HUNYUAN_AVAILABLE = False
+        IMPORT_ERROR = str(e)
 
 
 class HunyuanWorldRunner:
@@ -51,6 +98,10 @@ class HunyuanWorldRunner:
         if not HUNYUAN_AVAILABLE:
             raise RuntimeError(f"HunyuanWorld not available: {IMPORT_ERROR}")
             
+        # Fallback to CPU if CUDA not available
+        if device == "cuda" and not torch.cuda.is_available():
+            print("⚠️  CUDA not available in this environment; falling back to CPU.")
+            device = "cpu"
         self.device = device
         self.lite_mode = lite_mode
         self.enable_cpu_offload = enable_cpu_offload
@@ -64,10 +115,28 @@ class HunyuanWorldRunner:
         """Load text-to-panorama pipeline"""
         if self.text_pipe is None:
             print("🔄 Loading Text2Panorama pipeline...")
+            # Base FLUX model + HunyuanWorld LoRA, mirroring upstream demo
+            dtype = torch.bfloat16 if self.device == "cuda" else torch.float32
+            # Ensure HF auth
+            hf_token = _ensure_hf_auth(REPO_ROOT)
             self.text_pipe = Text2PanoramaPipelines.from_pretrained(
-                "tencent/HunyuanWorld-1",
-                torch_dtype=torch.float16 if self.device == "cuda" else torch.float32
+                "black-forest-labs/FLUX.1-dev",
+                torch_dtype=dtype,
+                token=hf_token,
             )
+            # Load LoRA and fuse
+            try:
+                self.text_pipe.load_lora_weights(
+                    "tencent/HunyuanWorld-1",
+                    subfolder="HunyuanWorld-PanoDiT-Text",
+                    weight_name="lora.safetensors",
+                    torch_dtype=dtype,
+                    token=hf_token,
+                )
+                self.text_pipe.fuse_lora()
+                self.text_pipe.unload_lora_weights()
+            except Exception as e:
+                print(f"⚠️  Failed to load HunyuanWorld LoRA: {e}")
             
             if self.lite_mode and self.device == "cuda":
                 # Enable quantization for lite mode
@@ -84,10 +153,25 @@ class HunyuanWorldRunner:
         """Load image-to-panorama pipeline"""
         if self.image_pipe is None:
             print("🔄 Loading Image2Panorama pipeline...")
+            dtype = torch.bfloat16 if self.device == "cuda" else torch.float32
+            hf_token = _ensure_hf_auth(REPO_ROOT)
             self.image_pipe = Image2PanoramaPipelines.from_pretrained(
-                "tencent/HunyuanWorld-1",
-                torch_dtype=torch.float16 if self.device == "cuda" else torch.float32
+                "black-forest-labs/FLUX.1-Fill-dev",
+                torch_dtype=dtype,
+                token=hf_token,
             )
+            try:
+                self.image_pipe.load_lora_weights(
+                    "tencent/HunyuanWorld-1",
+                    subfolder="HunyuanWorld-PanoDiT-Image",
+                    weight_name="lora.safetensors",
+                    torch_dtype=dtype,
+                    token=hf_token,
+                )
+                self.image_pipe.fuse_lora()
+                self.image_pipe.unload_lora_weights()
+            except Exception as e:
+                print(f"⚠️  Failed to load HunyuanWorld LoRA (image): {e}")
             
             if self.enable_cpu_offload:
                 self.image_pipe.enable_model_cpu_offload()
@@ -99,15 +183,19 @@ class HunyuanWorldRunner:
         """Load world composition pipeline"""
         if self.world_composer is None:
             print("🔄 Loading WorldComposer...")
+            if WORLD_BACKEND == "hunyuanworld":
+                from hunyuanworld import WorldComposer
+            else:
+                from hy3dworld import WorldComposer
             self.world_composer = WorldComposer()
         return self.world_composer
     
     def text_to_panorama(self, 
                         prompt: str,
-                        width: int = 1024,
-                        height: int = 512, 
-                        num_inference_steps: int = 50,
-                        guidance_scale: float = 7.5,
+                        width: int = 512,
+                        height: int = 256, 
+                        num_inference_steps: int = 12,
+                        guidance_scale: float = 3.5,
                         seed: Optional[int] = None) -> Image.Image:
         """
         Generate panorama from text prompt
@@ -131,17 +219,42 @@ class HunyuanWorldRunner:
             
         print(f"🎨 Generating panorama from text: '{prompt}'")
         
-        with torch.inference_mode():
-            result = pipe(
-                prompt=prompt,
-                width=width,
-                height=height,
-                num_inference_steps=num_inference_steps,
-                guidance_scale=guidance_scale,
-                generator=generator
-            )
-            
-        return result.images[0]
+        try:
+            with torch.inference_mode():
+                result = pipe(
+                    prompt=prompt,
+                    width=width,
+                    height=height,
+                    num_inference_steps=num_inference_steps,
+                    guidance_scale=guidance_scale,
+                    generator=generator,
+                    max_sequence_length=256,
+                )
+            return result.images[0]
+        except RuntimeError as e:
+            if "CUDA out of memory" in str(e):
+                print("⚠️  CUDA OOM; retrying on CPU with smaller settings...")
+                try:
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
+                except Exception:
+                    pass
+                # Switch to CPU and reload pipe
+                self.device = "cpu"
+                self.text_pipe = None
+                pipe = self.load_text2panorama()
+                with torch.inference_mode():
+                    result = pipe(
+                        prompt=prompt,
+                        width=min(384, width),
+                        height=min(192, height),
+                        num_inference_steps=min(8, num_inference_steps),
+                        guidance_scale=guidance_scale,
+                        generator=None,
+                        max_sequence_length=128,
+                    )
+                return result.images[0]
+            raise
     
     def image_to_panorama(self,
                          image_path: str,
@@ -228,13 +341,25 @@ class HunyuanWorldRunner:
             output_path = "world_output"
             
         try:
-            # Process with WorldComposer
+            # Prepare minimal inputs for world composition
+            full_img = Image.open(panorama_path).convert("RGB")
+            separate_pano = {
+                "full_img": full_img,
+                "no_fg1_img": None,
+                "no_fg2_img": None,
+                "sky_img": None,
+                "fg1_mask": None,
+                "fg2_mask": None,
+                "sky_mask": None,
+            }
+            fg_bboxes = {
+                "fg1_bbox": None,
+                "fg2_bbox": None,
+            }
             results = composer.generate_world(
-                panorama_path=panorama_path,
-                labels_fg1=labels_fg1,
-                labels_fg2=labels_fg2,
-                classes=classes,
-                output_path=output_path
+                separate_pano=separate_pano,
+                fg_bboxes=fg_bboxes,
+                world_type=["mesh"],
             )
             
             return {
@@ -258,7 +383,8 @@ class HunyuanWorldRunner:
                                labels_fg2: Optional[List[str]] = None,
                                classes: str = "outdoor",
                                output_path: str = "world_output",
-                               seed: Optional[int] = None) -> Dict[str, Any]:
+                               seed: Optional[int] = None,
+                               skip_world: bool = False) -> Dict[str, Any]:
         """
         Complete pipeline: prompt/image -> panorama -> 3D world
         
@@ -289,14 +415,17 @@ class HunyuanWorldRunner:
         panorama.save(panorama_path)
         print(f"💾 Saved panorama: {panorama_path}")
         
-        # Step 2: Generate 3D world
-        world_result = self.panorama_to_world(
-            panorama_path=panorama_path,
-            labels_fg1=labels_fg1,
-            labels_fg2=labels_fg2,
-            classes=classes,
-            output_path=output_path
-        )
+        # Step 2: Generate 3D world (optional)
+        if skip_world:
+            world_result = {"success": False, "skipped": True, "output_path": output_path}
+        else:
+            world_result = self.panorama_to_world(
+                panorama_path=panorama_path,
+                labels_fg1=labels_fg1,
+                labels_fg2=labels_fg2,
+                classes=classes,
+                output_path=output_path
+            )
         
         result = {
             "panorama_path": panorama_path,
@@ -323,6 +452,7 @@ def main():
     parser.add_argument("--seed", type=int, help="Random seed")
     parser.add_argument("--lite", action="store_true", help="Use lite quantized mode")
     parser.add_argument("--device", type=str, default="cuda", help="Device (cuda/cpu)")
+    parser.add_argument("--skip_world", action="store_true", help="Skip 3D world composition step (panorama only)")
     
     args = parser.parse_args()
     
@@ -351,7 +481,8 @@ def main():
             labels_fg2=args.labels_fg2,
             classes=args.classes,
             output_path=args.out,
-            seed=args.seed
+            seed=args.seed,
+            skip_world=args.skip_world
         )
         
         print(f"✅ Generation completed!")

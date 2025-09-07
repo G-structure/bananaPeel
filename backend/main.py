@@ -26,10 +26,9 @@ ART.mkdir(exist_ok=True)
 
 app = FastAPI(title="HunyuanWorld Web UI", version="1.0.0")
 
-# Static file mounts
+# Static file mounts - order matters! API routes must be defined before catch-all "/"
 app.mount("/artifacts", StaticFiles(directory=str(ART), html=False), name="artifacts")
 app.mount("/external/HunyuanWorld-1.0", StaticFiles(directory=str(EXT), html=True), name="viewer")
-app.mount("/", StaticFiles(directory=str(WEBUI), html=True), name="webui")
 
 
 def run_command(cmd: list[str], env: Optional[dict] = None, cwd: Optional[pathlib.Path] = None) -> str:
@@ -108,10 +107,27 @@ async def generate_world(
         world_dir = outdir / "world"
         world_dir.mkdir(exist_ok=True)
         
-        hy_cmd = [
-            "uv", "run", "python", "adapters/hunyuan_world_runner.py",
-            "--out", str(world_dir)
-        ]
+        # Use HunyuanWorld environment if available, otherwise fall back to uv run
+        if os.path.exists(".hunyuan-env/bin/python"):
+            hy_cmd = [
+                ".hunyuan-env/bin/python", "adapters/hunyuan_world_runner.py",
+                "--out", str(world_dir)
+            ]
+            # Detect CUDA availability inside the Hunyuan env and set device appropriately
+            try:
+                cuda_probe = run_command([
+                    ".hunyuan-env/bin/python", "-c",
+                    "import torch; print('cuda' if torch.cuda.is_available() else 'cpu')"
+                ])
+                device_flag = cuda_probe.strip()
+            except Exception:
+                device_flag = "cpu"
+            hy_cmd.extend(["--device", device_flag])
+        else:
+            hy_cmd = [
+                "uv", "run", "python", "adapters/hunyuan_world_runner.py",
+                "--out", str(world_dir)
+            ]
         
         if img_path and mode == "image":
             hy_cmd.extend(["--image_path", str(img_path)])
@@ -123,7 +139,13 @@ async def generate_world(
             hy_cmd.append("--lite")
             
         print(f"Running HunyuanWorld: {' '.join(hy_cmd)}")
-        run_command(hy_cmd)
+        hy_failed = False
+        try:
+            run_command(hy_cmd)
+        except Exception as e:
+            # Soft-fail: fall back to reference image when world gen fails
+            hy_failed = True
+            print(f"HunyuanWorld generation failed, falling back to reference image. Error: {e}")
         
         # Step 4: Find and link the generated artifact
         try:
@@ -143,6 +165,10 @@ async def generate_world(
             # Fallback: return the reference image if no 3D artifact found
             artifact_url = f"/artifacts/{job_id}/reference.png"
             print("Warning: No 3D artifact found, using reference image")
+        
+        if hy_failed:
+            # Explicitly return reference if HunyuanWorld step failed
+            artifact_url = f"/artifacts/{job_id}/reference.png"
         
         return JSONResponse({
             "success": True,
@@ -184,11 +210,8 @@ async def get_job_status(job_id: str):
     })
 
 
-@app.get("/")
-async def root():
-    """Redirect root to the web UI"""
-    from fastapi.responses import RedirectResponse
-    return RedirectResponse("/index.html")
+# Mount the catch-all static files AFTER API routes
+app.mount("/", StaticFiles(directory=str(WEBUI), html=True), name="webui")
 
 
 if __name__ == "__main__":

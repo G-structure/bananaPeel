@@ -4,7 +4,7 @@ from typing import Optional, Literal
 
 import random
 import matplotlib
-import open3d as o3d
+# Defer importing open3d to function scope to avoid hard dependency during non-mesh flows
 
 import torch
 import torch.nn.functional as F
@@ -51,11 +51,11 @@ def depth_match(init_pred: dict, bg_pred: dict, mask: np.ndarray, quantile: floa
 
 
 def _fill_small_boundary_spikes(
-    mesh: o3d.geometry.TriangleMesh,
+    mesh,
     max_bridge_dist: float,
     repeat_times: int = 3,
     max_connection_step: int = 8,
-) -> o3d.geometry.TriangleMesh:
+):
     r"""
     Fill small boundary spikes in a mesh by creating triangles between boundary vertices.
     Args:
@@ -66,6 +66,7 @@ def _fill_small_boundary_spikes(
     Returns:
         o3d.geometry.TriangleMesh: The mesh with small boundary spikes filled.
     """
+    import open3d as o3d  # local import
     for iteration in range(repeat_times):
         if not mesh.has_triangles() or not mesh.has_vertices():
             return mesh
@@ -278,7 +279,7 @@ def pano_sheet_warping(
     # Max distance to bridge boundary vertices
     connect_boundary_max_dist: Optional[float] = 0.5,
     connect_boundary_repeat_times: int = 2
-) -> o3d.geometry.TriangleMesh:
+):
     r"""
     Converts panoramic RGBD data (image, distance, rays) into an Open3D mesh.
     Args:
@@ -448,6 +449,7 @@ def pano_sheet_warping(
     tri2 = torch.stack([tr, br, bl], dim=1)
     faces = torch.cat([tri1, tri2], dim=0)
 
+    import open3d as o3d  # local import
     mesh_o3d = o3d.geometry.TriangleMesh()
     mesh_o3d.vertices = o3d.utility.Vector3dVector(vertices.cpu().numpy())
     mesh_o3d.triangles = o3d.utility.Vector3iVector(faces.cpu().numpy())
@@ -611,7 +613,7 @@ def sheet_warping(
     connect_boundary_max_dist=0.5,
     connect_boundary_repeat_times=2,
     max_size=4096,
-) -> o3d.geometry.TriangleMesh:
+):
     r"""
     Convert depth predictions to a 3D mesh.
     Args:
