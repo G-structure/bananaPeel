@@ -107,8 +107,9 @@ async def generate_world(
         world_dir = outdir / "world"
         world_dir.mkdir(exist_ok=True)
         
-        # Use HunyuanWorld environment if available, otherwise fall back to uv run
-        if os.path.exists(".hunyuan-env/bin/python"):
+        # Prefer project env (uv run). To force using .hunyuan-env set HUNYUAN_USE_LOCAL_ENV=1
+        use_local_env = os.getenv("HUNYUAN_USE_LOCAL_ENV", "0") == "1"
+        if use_local_env and os.path.exists(".hunyuan-env/bin/python"):
             hy_cmd = [
                 ".hunyuan-env/bin/python", "adapters/hunyuan_world_runner.py",
                 "--out", str(world_dir)

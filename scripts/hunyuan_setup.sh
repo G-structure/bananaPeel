@@ -79,6 +79,25 @@ fi
 
 echo "📋 Adding HunyuanWorld dependencies to main project..."
 cd ../..
+echo "🧠 Installing MoGe (panorama depth) from GitHub..."
+MOGE_REF=${MOGE_REF:-main}
+# Avoid LFS smudge for large assets in the MoGe repo
+export GIT_LFS_SKIP_SMUDGE=1
+uv add "moge @ git+https://github.com/microsoft/MoGe@${MOGE_REF}" --optional hunyuan || {
+  echo "⚠️  Failed to add MoGe from Git. Falling back to local clone + path install."
+  mkdir -p external
+  cd external || exit 1
+  if [[ ! -d "MoGe" ]]; then
+    git clone https://github.com/microsoft/MoGe.git
+  fi
+  cd MoGe
+  git fetch --all || true
+  git checkout "${MOGE_REF}" || true
+  cd ../..
+  uv add "moge @ file://$(pwd)/external/MoGe" --optional hunyuan || {
+    echo "❌ Could not install MoGe. World depth will use fallback."
+  }
+}
 uv add open3d==0.19.0 basicsr facexlib gfpgan realesrgan trimesh torch torchvision transformers diffusers sentencepiece peft --optional hunyuan
 # Ensure extras are installed in the local environment
 uv sync --extra hunyuan

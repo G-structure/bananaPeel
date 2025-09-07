@@ -361,11 +361,47 @@ class HunyuanWorldRunner:
                 fg_bboxes=fg_bboxes,
                 world_type=["mesh"],
             )
-            
+            # Export meshes as PLY and optional Draco
+            mesh_dir = os.path.join(output_path, "mesh")
+            os.makedirs(mesh_dir, exist_ok=True)
+            exports: Dict[str, Any] = {"layers": []}
+            try:
+                import open3d as o3d  # local import
+                combined = None
+                for idx, item in enumerate(results):
+                    mesh = item.get("mesh")
+                    if mesh is None:
+                        continue
+                    layer_type = item.get("type", f"layer{idx}")
+                    ply_path = os.path.join(mesh_dir, f"world_{idx:02d}_{layer_type}.ply")
+                    o3d.io.write_triangle_mesh(ply_path, mesh)
+                    exports["layers"].append({"type": layer_type, "ply": ply_path})
+                    combined = mesh if combined is None else (combined + mesh)
+                if combined is not None:
+                    combined_ply = os.path.join(output_path, "world_combined.ply")
+                    o3d.io.write_triangle_mesh(combined_ply, combined)
+                    exports["combined_ply"] = combined_ply
+            except Exception as e:
+                print(f"⚠️  Mesh export skipped: {e}")
+
+            # Draco compress the combined mesh if available
+            try:
+                combined_ply = exports.get("combined_ply")
+                if combined_ply:
+                    drc_path = os.path.join(output_path, "world_combined.drc")
+                    try:
+                        from hy3dworld.utils import process_file as draco_export
+                    except Exception:
+                        from hunyuanworld.utils import process_file as draco_export
+                    draco_export(combined_ply, drc_path)
+                    exports["combined_drc"] = drc_path
+            except Exception as e:
+                print(f"⚠️  Draco export failed: {e}")
+
             return {
                 "success": True,
                 "output_path": output_path,
-                "assets": results
+                "assets": exports,
             }
             
         except Exception as e:
